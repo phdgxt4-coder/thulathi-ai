@@ -14,6 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=57";
+import * as APK from "./apk.js?v=58";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -83,8 +84,7 @@ let stick = true;
 
 const ROUTER = { id: "zynex", name: "ZYNEX", base: "https://thulathi-ai.vercel.app/v1", model: "" };
 const FAIL_LINE = "مش قادر أرد دلوقتي. جرّب تاني بعد شوية.";
-/* خدمة بناء الـAPK: بتتحدد لما تخلص. فاضية = السيرفر لسه بيتجهز. */
-const BUILD_ENDPOINT = "";
+/* خدمة بناء الـAPK: GitHub Actions على ريبو خاص — كل المنطق في apk.js */
 
 const allPersonas = () => personas.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
 const enabledPersonas = () => allPersonas().filter(p => p.enabled !== false);
@@ -205,6 +205,8 @@ onAuthStateChanged(auth, async user => {
   }
   const s = me.settings || {};
   prefs = { search: s.search !== false, code: s.code !== false, memory: s.memory === true };
+  APK.apkSetToken(me.ghToken || "");
+  APK.apkRestoreJob();
   $("loginView").hidden = true;
   $("appView").hidden = false;
   await boot();
@@ -592,19 +594,26 @@ function sizeText(bytes){
 }
 const FILE_STATE = {
   uploading: "بيرفع…",
-  ready: "اترفع",
-  failed: "الرفع فشل، جرّب تاني",
+  opening: "بيفك الملف…",
+  ready: "مفكوك",
+  failed: "فشل، جرّب تاني",
   unsupported: "النوع ده لسه مش مدعوم",
-  pending: "السيرفر لسه بيتجهز"
+  pending: "مستني المفتاح"
 };
 function fileRow(m){
   const f = m.file || {};
   const label = FILE_STATE[f.state] || FILE_STATE.pending;
+  const sub = [sizeText(f.size), f.files ? arNum(f.files) + " ملف" : ""].filter(Boolean).join(" · ");
+  const ready = f.state === "ready" && f.job;
+  const acts = ready
+    ? '<div class="frow"><button class="cbtn" type="button" data-apk-build="' + esc(f.job) + '">' + icon("gear", 13) + "<span>ابنِ ووقّع</span></button>" +
+      '<button class="cbtn" type="button" data-apk-dl="' + esc(f.job) + '">' + icon("download", 13) + "<span>نزّل النسخة</span></button></div>"
+    : "";
   return '<div class="me"><div class="bubble filebubble"><div class="filecard">' +
     '<span class="ficon">' + icon("file", 20) + "</span>" +
     '<span class="fgrow"><span class="fname">' + esc(f.name || "") + "</span>" +
-    '<span class="fsize">' + esc(sizeText(f.size)) + "</span></span>" +
-    '<span class="badge">' + esc(label) + "</span></div></div></div>";
+    '<span class="fsize">' + esc(sub) + "</span></span>" +
+    '<span class="badge">' + esc(label) + "</span></div>" + acts + "</div></div>";
 }
 
 function chatRow(m, isDraft){
@@ -1017,7 +1026,8 @@ async function answer(personaId, text, history, userMsgId, routed){
   const voiceRule = (target && target !== "auto")
     ? "\n\nالمستخدم اختارك انت بالاسم (" + p.name + "). رد انت بنفسك وبأسلوبك وتخصصك، وماتسندش السؤال لشخصية تانية، وماتكتبش رد بدل حد غيرك."
     : "\n\nرد انت بس. ماتبدأش ردك باسمك ولا باسم أي شخصية تانية، وماتكتبش رد بدل حد غيرك.";
-  const sys = L.personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + ((canSearch || canCode) ? L.TOOL_HELP : "");
+  const apkHelp = (personaId === "leo" && APK.apkJob()) ? APK.apkToolHelp() : "";
+  const sys = L.personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + ((canSearch || canCode) ? L.TOOL_HELP : "") + apkHelp;
   const apiMsgs = L.buildMessages(sys, history, { group: true, selfId: personaId, window: 24 });
   const onDelta = t => { draft.text = stripSpeaker(t, p.name); paintDraft(draft); };
 
@@ -1050,6 +1060,18 @@ async function answer(personaId, text, history, userMsgId, routed){
         { role: "user", content: L.toolResultText(toolInfo) }
       ]);
       out = await L.ask(ROUTER, "zynex", follow, onDelta, { base: ROUTER.base, model: "", temperature: 0.4 });
+    }
+    if(!toolInfo && APK.apkJob() && personaId === "leo"){
+      const apk = APK.apkParse(out.text || "");
+      if(apk.call){
+        const res = await APK.apkRun(apk.call, msg => { draft.text = msg; paintDraft(draft); });
+        toolInfo = { type: "apk", call: apk.call, output: res };
+        const follow = apiMsgs.concat([
+          { role: "assistant", content: out.text || "" },
+          { role: "user", content: "نتيجة الأداة على ملف التطبيق:\n" + res }
+        ]);
+        out = await L.ask(ROUTER, "zynex", follow, onDelta, { base: ROUTER.base, model: "", temperature: 0.4 });
+      }
     }
   }catch(e){ /* الأداة فشلت، بنكمل بالنص اللي وصل */ }
 
@@ -1091,32 +1113,37 @@ $("fileInput").addEventListener("change", ev => {
   if(file) sendFile(file);
 });
 
-async function uploadApk(file){
-  if(!BUILD_ENDPOINT) return { state: "pending" };
-  try{
-    const fd = new FormData();
-    fd.append("file", file, file.name);
-    const res = await fetch(BUILD_ENDPOINT, { method: "POST", body: fd });
-    if(!res.ok) return { state: "failed" };
-    let data = null;
-    try{ data = await res.json(); }catch(e){ data = null; }
-    return { state: "ready", data: data };
-  }catch(e){
-    return { state: "failed" };
-  }
+function askToken(){
+  return new Promise(resolve => {
+    const box = openSheet(
+      '<div class="sheet-head"><b>مفتاح البناء</b><button class="icobtn" data-close aria-label="إغلاق">' + icon("x", 18) + "</button></div>" +
+      '<p class="foot-note" style="margin-top:10px">محتاج مفتاح GitHub مرة واحدة بس. بيتحفظ في حسابك ويفضل معاك على أي جهاز تدخل منه.</p>' +
+      '<div class="field"><label class="label">المفتاح</label><input class="input" id="tokInput" placeholder="ghp_…" autocomplete="off" spellcheck="false"></div>' +
+      '<button class="btn btn-primary" id="tokSave" type="button">حفظ</button>'
+    );
+    const done = ok => { closeSheet(); resolve(ok); };
+    box.querySelector("[data-close]").addEventListener("click", () => done(false));
+    box.querySelector("#tokSave").addEventListener("click", async () => {
+      const v = box.querySelector("#tokInput").value.trim();
+      if(!v) return;
+      APK.apkSetToken(v);
+      try{ await setDoc(doc(db, "users", uid), { ghToken: v }, { merge: true }); }
+      catch(e){ toast("مش قادر أحفظ المفتاح."); }
+      done(true);
+    });
+  });
+}
+
+async function sayFromLeo(text){
+  try{ await addDoc(threadCol(), { role: "assistant", persona: "leo", name: "ليو", text: text, routed: false, uid: uid, ts: Date.now() }); }
+  catch(e){}
 }
 
 async function sendFile(file){
   if(!uid || busy) return;
   const isApk = /\.apk$/i.test(file.name) || file.type === "application/vnd.android.package-archive";
-  const meta = {
-    name: file.name,
-    size: file.size,
-    type: file.type || "",
-    apk: isApk,
-    state: isApk ? "uploading" : "unsupported"
-  };
   const ts = Date.now();
+  const meta = { name: file.name, size: file.size, type: file.type || "", apk: isApk, state: isApk ? "uploading" : "unsupported" };
   msgs = msgs.concat([{ role: "user", text: "", file: meta, ts: ts }]);
   stick = true;
   renderRoomState(); renderThread(); scrollDown(true);
@@ -1131,14 +1158,58 @@ async function sendFile(file){
     toast("النوع ده لسه مش مدعوم. APK بس دلوقتي.");
     return;
   }
-  const out = await uploadApk(file);
-  meta.state = out.state;
-  if(out.data) meta.job = out.data;
-  try{ await setDoc(doc(threadCol(), ref.id), { file: meta }, { merge: true }); }catch(e){}
-  if(out.state === "pending") toast("السيرفر لسه بيتجهز، الملف اتحفظ في الغرفة.");
-  else if(out.state === "failed") toast("الرفع فشل، جرّب تاني.");
-  else toast("الملف اترفع.");
+  if(!APK.apkHasToken()){
+    const ok = await askToken();
+    if(!ok){ meta.state = "failed"; try{ await setDoc(doc(threadCol(), ref.id), { file: meta }, { merge: true }); }catch(e){} return; }
+  }
+  const save = async () => { try{ await setDoc(doc(threadCol(), ref.id), { file: meta }, { merge: true }); }catch(e){} };
+  const onStep = st => {
+    meta.state = st.state;
+    if(st.job) meta.job = st.job;
+    if(st.files) meta.files = st.files;
+    meta.pct = st.pct || 0;
+    save();
+  };
+  try{
+    const job = await APK.apkOpen(file, onStep);
+    if(job && job.state === "ready"){
+      meta.state = "ready"; meta.job = job.id; meta.files = job.files || 0; meta.pct = 100;
+      await save();
+      await sayFromLeo("فكيت " + file.name + " — " + arNum(job.files || 0) + " ملف. إيه اللي تحب أعدّله؟");
+    }else{
+      meta.state = "failed"; await save();
+      toast("فك الملف فشل. جرب تاني أو ابعت ملف تاني.");
+    }
+  }catch(e){
+    meta.state = "failed"; await save();
+    toast("الرفع أو الفك وقف: " + (e && e.message ? e.message : "خطأ"));
+  }
 }
+
+/* أزرار كارت الملف */
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-apk-build]");
+  const d = ev.target.closest("[data-apk-dl]");
+  if(!b && !d) return;
+  if(!APK.apkJob()){ toast("مفيش ملف مفتوح."); return; }
+  if(b){
+    b.disabled = true;
+    toast("بيبني ويوقّع…");
+    try{
+      const st = await APK.apkBuild(s => { if(s && s.state) toast("البناء: " + s.state); });
+      if(st && st.state === "built") toast("النسخة جاهزة. اضغط نزّل النسخة.");
+      else toast("البناء وقف: " + ((st && st.state) || "مفيش رد"));
+    }catch(e){ toast("البناء فشل."); }
+    finally{ b.disabled = false; }
+    return;
+  }
+  if(d){
+    d.disabled = true;
+    try{ await APK.apkDownload(); toast("بدأ التنزيل."); }
+    catch(e){ toast("النسخة لسه مش جاهزة — ابنِ الأول."); }
+    finally{ d.disabled = false; }
+  }
+});
 
 /* ===================== الأحداث ===================== */
 $("composerForm").addEventListener("submit", ev => { ev.preventDefault(); send(); });

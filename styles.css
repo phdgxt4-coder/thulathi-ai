@@ -318,3 +318,6 @@ input.input::placeholder,textarea.input::placeholder{color:#8a8a8a}
 
 /* ---------- small phones ---------- */
 @media (max-height:700px){.login-main{padding-top:40px}.login-hello{margin-top:28px}}
+
+.frow{display:flex;gap:6px;margin-top:8px}
+.frow .cbtn{flex:1;justify-content:center}
