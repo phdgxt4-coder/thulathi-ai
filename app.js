@@ -745,6 +745,7 @@ document.querySelectorAll(".tab").forEach(t => {
       if(body) body.hidden = k !== name;
     });
     if(name === "users") loadUsers();
+    if(name === "prov") loadRouterList();
     if(name === "memory") loadMemoryAdmin();
   });
 });
@@ -866,31 +867,61 @@ $("saveRoom").addEventListener("click", async () => {
   }
 });
 
-function renderProvToggles(){
-  const box = $("provToggles");
+/* ====== قائمة المحرّكات (أدمن فقط): ترتيب الفشل الاحتياطي ====== */
+const ROUTER_URL = "https://thulathi-ai.vercel.app";
+
+async function loadRouterList(){
+  const box = $("routerList");
+  if(!box) return;
+  box.innerHTML = '<p class="hint">بيحمّل…</p>';
+  let data;
+  try{
+    const r = await fetch(ROUTER_URL + "/health", { cache: "no-store" });
+    data = await r.json();
+  }catch(e){
+    box.innerHTML = '<p class="hint">مش قادر أوصل للراوتر دلوقتي.</p>';
+    return;
+  }
+  const order = (data && data.order) || [];
   box.innerHTML = "";
-  const allowed = allowedProviders.length ? allowedProviders : PROVIDERS.map(p => p.id);
-  PROVIDERS.forEach(p => {
-    const label = document.createElement("label");
-    label.className = "prov" + (allowed.indexOf(p.id) >= 0 ? " on" : "");
-    label.style.cursor = "pointer";
-    label.innerHTML = '<input type="checkbox" value="' + esc(p.id) + '"' + (allowed.indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name);
-    box.appendChild(label);
+  order.forEach((p, i) => {
+    const row = document.createElement("div");
+    row.className = "prov";
+    row.style.cssText = "display:flex;align-items:center;gap:10px;justify-content:space-between;margin:6px 0;padding:10px;cursor:default";
+    const state = p.disabled ? "موقوف" : (p.configured ? "جاهز" : "من غير مفتاح");
+    row.innerHTML = '<span style="flex:1">' + (i+1) + ". <b>" + esc(p.label) + "</b> — " + esc(p.model || "") +
+      ' <span style="color:' + (p.configured && !p.disabled ? "#4ade80" : "#8b95a7") + '">' + state + "</span></span>";
+    const up = document.createElement("button");
+    up.type = "button"; up.className = "btn"; up.textContent = "▲";
+    up.disabled = i === 0;
+    up.onclick = () => moveRouter(i, -1, order);
+    const down = document.createElement("button");
+    down.type = "button"; down.className = "btn"; down.textContent = "▼";
+    down.disabled = i === order.length - 1;
+    down.onclick = () => moveRouter(i, 1, order);
+    row.appendChild(up); row.appendChild(down);
+    box.appendChild(row);
   });
 }
 
-$("saveProv").addEventListener("click", async () => {
-  const list = Array.from($("provToggles").querySelectorAll("input:checked")).map(i => i.value);
-  if(!list.length){ toast("اختار واحد على الأقل."); return; }
+async function moveRouter(i, dir, order){
+  const ids = order.map(p => p.id);
+  const j = i + dir;
+  if(j < 0 || j >= ids.length) return;
+  const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
   try{
-    await setDoc(doc(db, "config", "app"), { allowedProviders: list }, { merge: true });
-    allowedProviders = list;
-    renderProviders();
-    toast("اتحفظ.");
-  }catch(e){
-    toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
-  }
-});
+    const r = await fetch(ROUTER_URL + "/admin/route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order: ids })
+    });
+    if(r.status === 503 || r.status === 403){
+      toast("الترتيب بيتغيّر من إعدادات Vercel (ROUTER_ORDER).");
+      return;
+    }
+  }catch(e){}
+  loadRouterList();
+}
 
 async function loadMemoryAdmin(){
   const box = $("memAdmin");
