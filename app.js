@@ -483,7 +483,9 @@ async function chooseSpeakers(text){
       { role: "system", content: COORDINATOR_PROMPT },
       { role: "user", content: "آخر كلام في الغرفة:\n" + (tail || "(لسه فاضية)") + "\n\nالرسالة الجديدة: " + text }
     ], null, { base: ep.base, model: ep.model, temperature: 0, maxTokens: 700 });
-    if(String(out.text || "").trim()) picked = parseCoordinator(out.text, ids);
+    const raw = String(out.text || "").toLowerCase();
+    const found = raw.match(/\b(max|leo|iris)\b/g) || [];
+    picked = found.filter((v, i, a) => a.indexOf(v) === i && ids.indexOf(v) >= 0).slice(0, 2);
   }catch(e){ picked = []; }
   if(!picked.length) picked = guessSpeakers(text, ids);
   return picked;
