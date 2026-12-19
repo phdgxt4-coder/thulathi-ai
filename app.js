@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=42";
+} from "./logic.js?v=43";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -382,27 +382,38 @@ function codeBlockHtml(lang, code, tool){
   return '<div class="code-wrap">' + head + '<pre class="code-block"><code>' + esc(code) + "</code></pre>" + out + "</div>";
 }
 
+function normCode(s){
+  return String(s || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean).join("\n");
+}
 function bodyHtml(text, tool){
   const parts = String(text || "").split(/```/);
-  let html = "", used = false;
+  const segs = [];
   for(let i = 0; i < parts.length; i++){
     if(i % 2 === 1){
       const raw = parts[i].replace(/^\n/, "");
       const nl = raw.indexOf("\n");
       const lang = nl > -1 ? raw.slice(0, nl).trim() : "";
       const code = (nl > -1 ? raw.slice(nl + 1) : raw).replace(/\n$/, "");
-      let asTool = null;
-      if(tool && tool.type === "code" && !used){
-        const a = code.trim(), b = String(tool.code || "").trim();
-        if(b && (a === b || a.endsWith(b) || b.endsWith(a))){ asTool = tool; used = true; }
-      }
-      html += codeBlockHtml(lang, code, asTool);
+      segs.push({ type: "code", lang, code, tool: null });
     }else if(parts[i].trim()){
-      html += '<div class="message-text">' + mdText(parts[i].replace(/^\n+|\n+$/g, "")) + "</div>";
+      segs.push({ type: "text", text: parts[i].replace(/^\n+|\n+$/g, "") });
     }
   }
-  if(tool && tool.type === "code" && !used) html += codeBlockHtml("js", tool.code || "", tool);
-  return html;
+  if(tool && tool.type === "code"){
+    const want = normCode(tool.code);
+    let idx = -1;
+    for(let i = segs.length - 1; i >= 0; i--){
+      if(segs[i].type !== "code") continue;
+      const have = normCode(segs[i].code);
+      if(want && (have === want || have.endsWith(want) || want.endsWith(have))){ idx = i; break; }
+    }
+    if(idx === -1) for(let i = segs.length - 1; i >= 0; i--){ if(segs[i].type === "code"){ idx = i; break; } }
+    if(idx > -1) segs[idx].tool = tool;
+    else segs.push({ type: "code", lang: "js", code: tool.code || "", tool });
+  }
+  return segs.map(s => s.type === "code"
+    ? codeBlockHtml(s.lang, s.code, s.tool)
+    : '<div class="message-text">' + mdText(s.text) + "</div>").join("");
 }
 
 function timeOf(ts){
