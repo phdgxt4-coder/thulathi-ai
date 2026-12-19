@@ -221,55 +221,49 @@ async function searchGoogle(q){
   }catch(e){ return { skipped:true, results:null }; }
 }
 
-async function searchWeb(q){
-  const chain = [];
-  // 1) Google Programmable Search: best coverage, 100 queries/day free
-  const g = await searchGoogle(q);
-  if(g.results && g.results.length) return { provider:'google', results:g.results, chain };
-  chain.push(g.quota ? 'google-quota' : 'google');
-  // 2) Tavily: strong answers, 1,000 credits/month, keep it for what Google cannot do
-  if(TAVILY_KEY){
-    const t = await searchTavily(q);
-    if(t && t.length) return { provider:'tavily', results:t, chain };
-    chain.push('tavily');
-  } else chain.push('tavily-no-key');
-  // 3) Wikipedia: always available, no quota
-  const wk = await searchWikipedia(q);
-  if(wk && wk.length) return { provider:'wikipedia', results:wk, chain };
-  chain.push('wikipedia');
-  // 4) keyless long shots (blocked from datacenter IPs in practice)
-  const d = await searchDuckDuckGo(q);
-  if(d && d.length) return { provider:'duckduckgo', results:d, chain };
-  chain.push('ddg-html');
-  const da = await searchDDGApi(q);
-  if(da && da.length) return { provider:'duckduckgo-api', results:da, chain };
-  chain.push('ddg-api');
-  const mj = await searchMojeek(q);
-  if(mj && mj.length) return { provider:'mojeek', results:mj, chain };
-  chain.push('mojeek');
-  const bing = await searchBing(q);
-  if(bing && bing.length) return { provider:'bing', results:bing, chain };
-  chain.push('bing');
-  const sx = await searchSearx(q);
-  if(sx && sx.length) return { provider:'searxng', results:sx, chain };
-  chain.push('searxng');
-  return { provider:'none', results: [], tried: chain };
+async function searchSerper(q){
+  const key = process.env.SERPER_KEY || '';
+  if(!key) return { skipped:true, results:null };
+  try{
+    const r = await fetch('https://google.serper.dev/search', {
+      method:'POST', headers:{ 'X-API-KEY': key, 'Content-Type':'application/json' },
+      body: JSON.stringify({ q, num: 5, hl: 'ar' })
+    });
+    if(!r.ok) return { skipped:true, quota: r.status === 429 || r.status === 403, results:null };
+    const j = await r.json().catch(()=>null);
+    const items = (j && j.organic) || [];
+    if(!items.length) return { skipped:false, results:null };
+    return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
+  }catch(e){ return { skipped:true, results:null }; }
 }
 
-/* عدّاد استهلاك لكل مزوّد في اليوم، محفوظ في Firestore */
-async function bumpStat(tok, provider){
-  if(!tok || !provider || provider === 'none') return;
-  const day = new Date().toISOString().slice(0,10);
-  const path = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/searchStats/${day}`;
-  try{
-    const r = await fetch(path, { headers:{ Authorization:'Bearer '+tok } });
-    let fields = {};
-    if(r.ok){ const j = await r.json(); fields = j.fields || {}; }
-    const cur = Number((fields[provider] && fields[provider].integerValue) || 0) + 1;
-    fields[provider] = { integerValue: String(cur) };
-    fields.updatedAt = { stringValue: new Date().toISOString() };
-    await fetch(path, { method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields }) });
-  }catch(e){}
+const SEARCH_ORDER = (process.env.SEARCH_ORDER || 'serper,tavily,wikipedia,google,ddg,ddg-api,mojeek,bing,searxng')
+  .split(',').map(x => x.trim()).filter(Boolean);
+
+const SEARCHERS = {
+  serper:    { needsKey: 'SERPER_KEY',    run: async (q) => { const r = await searchSerper(q); return r.results; } },
+  tavily:    { needsKey: 'TAVILY_KEY',    run: async (q) => (TAVILY_KEY ? await searchTavily(q) : null) },
+  wikipedia: { needsKey: null,            run: async (q) => await searchWikipedia(q) },
+  google:    { needsKey: 'GOOGLE_SEARCH_API_KEY', run: async (q) => { const r = await searchGoogle(q); return r.results; } },
+  ddg:       { needsKey: null,            run: async (q) => await searchDuckDuckGo(q) },
+  'ddg-api': { needsKey: null,            run: async (q) => await searchDDGApi(q) },
+  mojeek:    { needsKey: null,            run: async (q) => await searchMojeek(q) },
+  bing:      { needsKey: null,            run: async (q) => await searchBing(q) },
+  searxng:   { needsKey: null,            run: async (q) => await searchSearx(q) },
+};
+
+async function searchWeb(q){
+  const chain = [];
+  for(const name of SEARCH_ORDER){
+    const p = SEARCHERS[name];
+    if(!p) { chain.push(name + ':unknown'); continue; }
+    if(p.needsKey && !process.env[p.needsKey]) { chain.push(name + ':no-key'); continue; }
+    let results = null;
+    try{ results = await p.run(q); }catch(e){ results = null; }
+    if(results && results.length) return { provider: name, results, chain };
+    chain.push(name + ':empty');
+  }
+  return { provider:'none', results: [], tried: chain };
 }
 
 async function askModel(messages){
