@@ -100,10 +100,12 @@ export default async function handler(req, res){
   if(req.method === 'GET' && url.searchParams.get('dry')){
     const q = url.searchParams.get('dry') || 'مرحبا';
     const who = pickPersona(q);
-    const answer = await askRouter(q.replace(/^\/(max|leo|iris)\s*/i, '').trim() || q, who);
+    const via = await askAnswerPath(q.replace(/^\/(max|leo|iris)\s*/i, '').trim() || q);
+    let answer = via.answer;
+    if(!answer) answer = await askRouter(q.replace(/^\/(max|leo|iris)\s*/i, '').trim() || q, who);
     const body = answer && answer.trim() ? answer.trim() : '';
     const reply = (body.indexOf('من صنع') === 0) ? body : (PERSONAS[who].name + ':\n' + body);
-    return send(res, 200, { persona: PERSONAS[who].name, reply });
+    return send(res, 200, { persona: PERSONAS[who].name, source: via.source, reply });
   }
   if(req.method === 'GET' && url.searchParams.get('resolve')){
     const uname = url.searchParams.get('resolve');
