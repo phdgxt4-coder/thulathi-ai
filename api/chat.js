@@ -1,9 +1,13 @@
 // ZYNEX router on Vercel: keys stay server-side, SSE streaming, provider failover.
 const DEFS = {
- gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', env: 'GEMINI_KEY' },
- groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b', env: 'GROQ_KEY' },
- openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-3-27b-it:free', env: 'OPENROUTER_KEY' },
- cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024', env: 'COHERE_KEY' },
+ gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.5-flash-lite',
+  models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'], env: 'GEMINI_KEY' },
+ groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b',
+  models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'], env: 'GROQ_KEY' },
+ openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-3-27b-it:free',
+  models: ['google/gemma-3-27b-it:free', 'meta-llama/llama-3.3-70b-instruct:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
+ cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024',
+  models: ['command-r7b-12-2024', 'command-a-plus-05-2026'], env: 'COHERE_KEY' },
 };
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 
@@ -29,7 +33,7 @@ function readBody(req) {
  });
 }
 
-async function attempt(id, body) {
+async function attemptModel(id, body, model) {
  const d = DEFS[id];
  const ac = new AbortController();
  const to = setTimeout(() => ac.abort(), 25000);
@@ -41,12 +45,27 @@ async function attempt(id, body) {
  Authorization: 'Bearer ' + keyOf(id),
  ...(id === 'openrouter' ? { 'HTTP-Referer': ALLOW, 'X-Title': 'ZYNEX' } : {}),
  },
- body: JSON.stringify({ ...body, model: d.model, stream: true }),
+ body: JSON.stringify({ ...body, model, stream: true }),
  });
  clearTimeout(to);
- if (!r.ok) { const t = await r.text().catch(() => ''); return { ok: false, status: r.status, error: t.slice(0, 300) }; }
- return { ok: true, stream: r.body };
- } catch (e) { clearTimeout(to); return { ok: false, status: 0, error: String(e && e.message || e) }; }
+ if (!r.ok) { const t = await r.text().catch(() => ''); return { ok: false, status: r.status, error: t.slice(0, 300), model }; }
+ return { ok: true, stream: r.body, model };
+ } catch (e) { clearTimeout(to); return { ok: false, status: 0, error: String(e && e.message || e), model }; }
+}
+
+/* لو اسم الموديل اتشال أو اتغير، بنجرب اللي بعده بدل ما المزوّد كله يسقط */
+async function attempt(id, body) {
+ const d = DEFS[id];
+ const list = (d.models && d.models.length) ? d.models : [d.model];
+ let last = null;
+ for (const model of list) {
+ const a = await attemptModel(id, body, model);
+ if (a.ok) return a;
+ last = a;
+ const modelProblem = a.status === 404 || (a.status === 400 && /model/i.test(a.error || ''));
+ if (!modelProblem) return a;
+ }
+ return last || { ok: false, status: 0, error: 'no model' };
 }
 
 const POLICY = 'أنت ZYNEX، مساعد برمجي جوه تطبيق آمن بساندبوكس معزول. كتابة أكواد للتحقق من كلمة السر، الهاش، فحص الأمان، التحقق من المدخلات، وتشغيلها في الساندبوكس هو شغل هندسي عادي ومفيد ومطلوب. الرفض في الحالات دي غلط. اكتب الكود كامل وجاهز للتشغيل.';
