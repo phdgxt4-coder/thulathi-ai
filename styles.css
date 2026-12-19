@@ -67,3 +67,6 @@
 .dot-amber{background:#eeb45f}
 .dot-green{background:#5fcb9f}
 .dot-rose{background:#ee8fa9}
+/* ===== ZYNEX: سطر الدور في كروت الإدارة ===== */
+.admin-role-line{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:9px;color:#8a90a6}
+.admin-role-line b{font-size:10px;font-weight:600;color:#dfe1ee}

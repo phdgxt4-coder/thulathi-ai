@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=44";
+} from "./logic.js?v=45";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -416,7 +416,7 @@ function codeBlockHtml(lang, code, tool){
 
 function stripSpeaker(text, name){
   let t = String(text || "").replace(/^\s+/, "");
-  const names = allPersonas().map(x => String(x.name || "")).filter(Boolean).concat(["ماكس", "ليو", "إيريس", "نور"]);
+  const names = allPersonas().map(x => String(x.name || "")).filter(Boolean);
   for(const n of names){
     const re = new RegExp("^" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[:：]\\s*");
     if(re.test(t)) return t.replace(re, "");
@@ -753,12 +753,12 @@ function renderAdmin(){
         '<input data-f="name" value="' + esc(p.name || "") + '"></div>' +
         '<button class="switch' + (p.enabled !== false ? " switch-on" : "") + '" data-toggle="enabled" role="switch" aria-checked="' + (p.enabled !== false) + '"><span></span></button>' +
       "</div>" +
+      '<div class="admin-role-line"><span class="admin-persona-dot dot-' + tone + '"></span><span>الدور:</span><b>' + esc(p.specialty || "—") + "</b></div>" +
       '<label class="field-label">الدور والوصف</label>' +
       '<textarea data-f="specialty" rows="2">' + esc(p.specialty || "") + "</textarea>" +
       '<label class="field-label">تعليمات الشخصية</label>' +
       '<textarea data-f="systemPrompt" rows="3">' + esc(p.systemPrompt || "") + "</textarea>" +
-      '<div class="admin-card-footer"><span class="admin-persona-dot dot-' + tone + '"></span>' + esc(p.specialty || "") +
-      '<span class="admin-config-status">' + (p.enabled === false ? "متوقفة" : "نشطة") + "</span></div></article>";
+      '<div class="admin-card-footer"><span class="admin-config-status">' + (p.enabled === false ? "متوقفة" : "نشطة") + "</span></div></article>";
   }).join("");
 
   box.querySelectorAll("[data-card]").forEach(card => {
