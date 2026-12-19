@@ -224,6 +224,17 @@ export default async function handler(req, res){
     await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
     try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
   }
+  if(url.searchParams.get('probe')){
+    const q = url.searchParams.get('probe') || 'test';
+    const out = {};
+    const t0 = Date.now();
+    const ddg = await searchDuckDuckGo(q); out['ddg-html'] = ddg ? ddg.length : 0;
+    const dda = await searchDDGApi(q); out['ddg-api'] = dda ? dda.length : 0;
+    const mj = await searchMojeek(q); out['mojeek'] = mj ? mj.length : 0;
+    const wk = await searchWikipedia(q); out['wikipedia'] = wk ? wk.length : 0;
+    if(TAVILY_KEY){ const tv = await searchTavily(q); out['tavily'] = tv ? tv.length : 0; }
+    return send(res, 200, { query: q, results: out, ms: Date.now() - t0, tavilyConfigured: !!TAVILY_KEY });
+  }
   if(!question) return send(res, 400, { error: 'question required' });
 
   const ck = norm(question);
