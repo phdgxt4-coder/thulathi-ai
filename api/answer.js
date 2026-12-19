@@ -1,12 +1,15 @@
-// ZYNEX answer path (backend contract for the front end).
-// POST {question, persona?} -> {source:'store', answer, topic, sources, persona} | {source:'miss'}
-// The store is searched first; the model is only asked when nothing matches.
+// ZYNEX answer path: store first, then live web search, then the model. Learns from real questions.
 const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
 const API_KEY = process.env.FIREBASE_API_KEY || '';
 const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
 const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
+const TAVILY_KEY = process.env.TAVILY_KEY || '';
+
+const CACHE = new Map();               // question -> {at, payload}
+const CACHE_TTL = 30 * 60 * 1000;
+const CACHE_MAX = 200;
 
 function cors(res){
   res.setHeader('Access-Control-Allow-Origin', ALLOW);
@@ -14,6 +17,10 @@ function cors(res){
   res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
 }
 const send = (res, code, obj) => { cors(res); res.statusCode = code; res.setHeader('Content-Type','application/json; charset=utf-8'); res.end(JSON.stringify(obj)); };
+
+const norm = (s) => String(s||'').toLowerCase()
+  .replace(/[\u064B-\u065F\u0670]/g,'').replace(/[إأآا]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+  .replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
 
 async function token(){
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
@@ -25,19 +32,8 @@ async function token(){
   return j.idToken;
 }
 
-function norm(s){ return String(s||'').toLowerCase().replace(/[\u064B-\u065F\u0670]/g,'').replace(/[إأآا]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim(); }
-
-function score(q, entry){
-  const qs = norm(q).split(' ').filter(w => w.length > 2);
-  if(!qs.length) return 0;
-  const hay = norm((entry.topic || '') + ' ' + (entry.searchText || '') + ' ' + (entry.answer || ''));
-  let hits = 0;
-  for(const w of qs) if(hay.indexOf(w) !== -1) hits++;
-  return hits / qs.length;
-}
-
 async function readStore(tok){
-  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=300`, { headers:{ Authorization:'Bearer '+tok } });
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400`, { headers:{ Authorization:'Bearer '+tok } });
   const j = await r.json().catch(()=>({}));
   if(!r.ok) throw new Error('store read');
   return (j.documents || []).map(d => {
@@ -54,19 +50,99 @@ async function readStore(tok){
   });
 }
 
-async function askModel(question, persona){
-  const r = await fetch(ROUTER + '/v1/chat/completions', {
+async function writeStore(tok, entry){
+  const id = 'k_' + Buffer.from(norm(entry.topic)).toString('hex').slice(0,40) + '_' + Date.now().toString(36);
+  const fields = {
+    topic: { stringValue: entry.topic },
+    answer: { stringValue: entry.answer },
+    persona: { stringValue: entry.persona || 'max' },
+    searchText: { stringValue: (entry.topic + ' ' + entry.answer).slice(0, 9000) },
+    sourcesJson: { stringValue: JSON.stringify(entry.sources || []) },
+    learnedAt: { stringValue: new Date().toISOString() }
+  };
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}`, {
+    method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields })
+  });
+  return r.ok ? id : null;
+}
+
+function score(q, entry){
+  const qs = norm(q).split(' ').filter(w => w.length > 2);
+  if(!qs.length) return 0;
+  const hay = norm((entry.topic||'') + ' ' + (entry.searchText||'') + ' ' + (entry.answer||''));
+  let hits = 0;
+  for(const w of qs) if(hay.indexOf(w) !== -1) hits++;
+  return hits / qs.length;
+}
+
+/* ---------- search: Tavily when a key exists, keyless DuckDuckGo otherwise ---------- */
+async function searchTavily(q){
+  const r = await fetch('https://api.tavily.com/search', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ messages:[{role:'user',content:question}] })
+    body: JSON.stringify({ api_key: TAVILY_KEY, query: q, max_results: 5, search_depth: 'basic', include_answer: false })
+  });
+  if(!r.ok) return null;
+  const j = await r.json().catch(()=>null);
+  if(!j || !Array.isArray(j.results)) return null;
+  return j.results.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0, 400) })).filter(x => x.url);
+}
+
+function stripTags(s){
+  return String(s||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+}
+
+async function searchDuckDuckGo(q){
+  try{
+    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), {
+      headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' }
+    });
+    if(!r.ok) return null;
+    const html = await r.text();
+    const out = [];
+    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g;
+    let m;
+    while((m = re.exec(html)) && out.length < 5){
+      let url = m[1];
+      const u = url.match(/uddg=([^&]+)/);
+      if(u) url = decodeURIComponent(u[1]);
+      if(url.indexOf('http') !== 0) continue;
+      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
+    }
+    return out.length ? out : null;
+  }catch(e){ return null; }
+}
+
+async function searchWeb(q){
+  if(TAVILY_KEY){
+    const t = await searchTavily(q);
+    if(t && t.length) return { provider:'tavily', results: t };
+  }
+  const d = await searchDuckDuckGo(q);
+  if(d && d.length) return { provider:'duckduckgo', results: d };
+  return { provider:'none', results: [] };
+}
+
+async function askModel(messages){
+  const r = await fetch(ROUTER + '/v1/chat/completions', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ messages })
   });
   if(!r.ok) return '';
   const ct = r.headers.get('content-type') || '';
   if(ct.indexOf('event-stream') === -1){ const j = await r.json(); return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || ''; }
   const rd = r.body.getReader(); const dec = new TextDecoder(); let buf='', out='';
-  while(true){ const {done, value} = await rd.read(); if(done) break; buf += dec.decode(value,{stream:true}); const parts = buf.split('\n'); buf = parts.pop();
+  while(true){ const {done, value} = await rd.read(); if(done) break; buf += dec.decode(value,{stream:true});
+    const parts = buf.split('\n'); buf = parts.pop();
     for(const line of parts){ const s = line.trim(); if(!s.startsWith('data:')) continue; const d = s.slice(5).trim(); if(d === '[DONE]') continue;
       try{ const o = JSON.parse(d); const c = o.choices && o.choices[0] && o.choices[0].delta && o.choices[0].delta.content; if(c) out += c; }catch(e){} } }
   return out;
+}
+
+const SMALL_TALK = /^(اهلا|أهلا|هاي|hi|hello|ازيك|إزيك|صباح|مساء|شكرا|شكرًا|تمام|ماشي|ok|اوك|تسلم|thanks)\b/i;
+function durable(q){
+  const t = String(q||'').trim();
+  if(t.length < 18) return false;
+  if(SMALL_TALK.test(t)) return false;
+  return norm(t).split(' ').length >= 3;
 }
 
 export const config = { maxDuration: 60 };
@@ -82,16 +158,41 @@ export default async function handler(req, res){
     try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
   }
   if(!question) return send(res, 400, { error: 'question required' });
+
+  const ck = norm(question);
+  const hit = CACHE.get(ck);
+  if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
+
   try{
     const tok = await token();
     const entries = await readStore(tok);
+
     let best = null, bestScore = 0;
     for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
     if(best && bestScore >= 0.6){
-      return send(res, 200, { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt });
+      const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
+      CACHE.set(ck, { at: Date.now(), payload });
+      return send(res, 200, payload);
     }
-    const answer = await askModel(question, persona);
-    return send(res, 200, { source:'model', answer: answer || '', storeSize: entries.length, note:'no matching entry in the store' });
+
+    // live web search, then one model pass over the results
+    const web = await searchWeb(question);
+    const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
+    const messages = [
+      { role:'system', content: 'أنت ZYNEX. جاوب من نتائج البحث دي بس، باختصار وبالعربي، واذكر أرقام المصادر [1] [2] جوه الإجابة. لو النتائج مش كفاية قول إنك مش لاقي معلومة مؤكدة.' },
+      { role:'user', content: 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)') }
+    ];
+    const answer = await askModel(messages);
+    if(!answer) return send(res, 502, { error: 'no answer' });
+
+    let learned = null;
+    if(web.results.length && durable(question) && !(best && bestScore >= 0.45)){
+      learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
+    }
+    const payload = { source:'web', provider: web.provider, answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
+    CACHE.set(ck, { at: Date.now(), payload });
+    if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
+    return send(res, 200, payload);
   }catch(e){
     return send(res, 500, { error: String(e && e.message || e) });
   }
