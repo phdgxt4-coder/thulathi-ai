@@ -37,22 +37,40 @@ function inlineMd(s){
 
 function mdText(chunk){
   const lines = chunk.split("\n");
-  let html = "", list = null;
+  let html = "", list = null, i = 0;
   const closeList = () => { if(list){ html += "</" + list + ">"; list = null; } };
-  for(const rawLine of lines){
-    const line = rawLine.replace(/\s+$/, "");
-    if(!line.trim()){ closeList(); continue; }
+  const isRow = t => /^\s*\|.*\|\s*$/.test(t);
+  while(i < lines.length){
+    const line = lines[i].replace(/\s+$/, "");
+    if(!line.trim()){ closeList(); i++; continue; }
+    if(isRow(line)){
+      const rows = [];
+      while(i < lines.length && isRow(lines[i].replace(/\s+$/, ""))){
+        const cells = lines[i].trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+        const sep = cells.length && cells.every(c => /^:?-{2,}:?$/.test(c));
+        if(!sep) rows.push(cells);
+        i++;
+      }
+      closeList();
+      if(rows.length){
+        html += '<table class="md-table">' + rows.map((r, ri) =>
+          "<tr>" + r.map(c => ri === 0 ? "<th>" + inlineMd(c) + "</th>" : "<td>" + inlineMd(c) + "</td>").join("") + "</tr>"
+        ).join("") + "</table>";
+      }
+      continue;
+    }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if(h){ closeList(); const lvl = Math.min(h[1].length + 2, 6); html += "<h" + lvl + ">" + inlineMd(h[2]) + "</h" + lvl + ">"; continue; }
-    if(/^(-{3,}|\*{3,})$/.test(line.trim())){ closeList(); html += "<hr>"; continue; }
+    if(h){ closeList(); const lvl = Math.min(h[1].length + 2, 6); html += "<h" + lvl + ">" + inlineMd(h[2]) + "</h" + lvl + ">"; i++; continue; }
+    if(/^(-{3,}|\*{3,})$/.test(line.trim())){ closeList(); html += "<hr>"; i++; continue; }
     const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-    if(ul){ if(list !== "ul"){ closeList(); html += "<ul>"; list = "ul"; } html += "<li>" + inlineMd(ul[1]) + "</li>"; continue; }
+    if(ul){ if(list !== "ul"){ closeList(); html += "<ul>"; list = "ul"; } html += "<li>" + inlineMd(ul[1]) + "</li>"; i++; continue; }
     const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if(ol){ if(list !== "ol"){ closeList(); html += "<ol>"; list = "ol"; } html += "<li>" + inlineMd(ol[1]) + "</li>"; continue; }
+    if(ol){ if(list !== "ol"){ closeList(); html += "<ol>"; list = "ol"; } html += "<li>" + inlineMd(ol[1]) + "</li>"; i++; continue; }
     const q = line.match(/^\s*>\s?(.*)$/);
-    if(q){ closeList(); html += "<blockquote>" + inlineMd(q[1]) + "</blockquote>"; continue; }
+    if(q){ closeList(); html += "<blockquote>" + inlineMd(q[1]) + "</blockquote>"; i++; continue; }
     closeList();
     html += "<p>" + inlineMd(line) + "</p>";
+    i++;
   }
   closeList();
   return html;
