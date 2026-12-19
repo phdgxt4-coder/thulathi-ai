@@ -11,6 +11,42 @@ const DEFS = {
 };
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 
+/* ===== طوابق الموديلات: الأقوى للأول والثقيل، Lite للعادي، Gemma للكمية ===== */
+const MODELS = [
+ { id: 'gemini-3.8-flash', provider: 'gemini', tier: 'best' },
+ { id: 'gemini-3.5-flash', provider: 'gemini', tier: 'best' },
+ { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
+ { id: 'gemma-4-27b-it', provider: 'gemini', tier: 'bulk' },
+ { id: 'openai/gpt-oss-120b', provider: 'groq', tier: 'mid' },
+ { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
+ { id: 'google/gemma-3-27b-it:free', provider: 'openrouter', tier: 'bulk' },
+];
+const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
+const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
+const dayKey = () => new Date().toISOString().slice(0, 10);
+
+function classify(msgs){
+ const text = (msgs || []).map(m => String(m.content || '')).join('\n');
+ const user = (msgs || []).filter(m => m.role === 'user').pop() || {};
+ const q = String(user.content || '');
+ const wantsCode = /(كود|دالة|برمج|سكربت|debug|bug|خطأ|ايرور|error|fix|اصلح|صلّح|اكتبلي|api|sql|python|javascript|react|node|regex|class|function)/i.test(q);
+ const heavy = wantsCode || /(قارن|حلل|خطة|اشرح بالتفصيل|مراجعة|architecture|design|refactor)/i.test(q) || text.length > 1500;
+ const light = !wantsCode && text.length < 220;
+ const reason = wantsCode ? 'code' : heavy ? 'heavy' : light ? 'light' : 'normal';
+ return { tier: heavy ? 'best' : (light ? 'bulk' : 'mid'), reason, wantsCode, heavy, light };
+}
+
+function planFor(msgs, usedToday){
+ const c = classify(msgs);
+ let tier = c.tier, reason = c.reason;
+ if (usedToday < BEST_PER_DAY && tier !== 'best' && (c.heavy || c.wantsCode)) { tier = 'best'; reason = c.reason + '+firstOfDay'; }
+ const rank = { best: 0, mid: 1, bulk: 2 };
+ const usable = MODELS.filter(m => DEFS[m.provider] && keyOf(m.provider) && !SKIP_MODELS().includes(m.id) && !disabled().includes(m.provider));
+ const primary = usable.filter(m => m.tier === tier);
+ const rest = usable.filter(m => m.tier !== tier).sort((a, b) => rank[a.tier] - rank[b.tier]);
+ return { plan: [...primary, ...rest], tier, reason, classified: c };
+}
+
 function cors(res) {
  res.setHeader('Access-Control-Allow-Origin', ALLOW);
  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -33,8 +69,8 @@ function readBody(req) {
  });
 }
 
-async function attemptModel(id, body, model) {
- const d = DEFS[id];
+async function attemptModel(providerId, body, model) {
+ const d = DEFS[providerId];
  const ac = new AbortController();
  const to = setTimeout(() => ac.abort(), 25000);
  try {
@@ -42,30 +78,15 @@ async function attemptModel(id, body, model) {
  method: 'POST', signal: ac.signal,
  headers: {
  'Content-Type': 'application/json',
- Authorization: 'Bearer ' + keyOf(id),
- ...(id === 'openrouter' ? { 'HTTP-Referer': ALLOW, 'X-Title': 'ZYNEX' } : {}),
+ Authorization: 'Bearer ' + keyOf(providerId),
+ ...(providerId === 'openrouter' ? { 'HTTP-Referer': ALLOW, 'X-Title': 'ZYNEX' } : {}),
  },
  body: JSON.stringify({ ...body, model, stream: true }),
  });
  clearTimeout(to);
  if (!r.ok) { const t = await r.text().catch(() => ''); return { ok: false, status: r.status, error: t.slice(0, 300), model }; }
- return { ok: true, stream: r.body, model };
- } catch (e) { clearTimeout(to); return { ok: false, status: 0, error: String(e && e.message || e), model }; }
-}
-
-/* لو اسم الموديل اتشال أو اتغير، بنجرب اللي بعده بدل ما المزوّد كله يسقط */
-async function attempt(id, body) {
- const d = DEFS[id];
- const list = (d.models && d.models.length) ? d.models : [d.model];
- let last = null;
- for (const model of list) {
- const a = await attemptModel(id, body, model);
- if (a.ok) return a;
- last = a;
- const modelProblem = a.status === 404 || (a.status === 400 && /model/i.test(a.error || ''));
- if (!modelProblem) return a;
- }
- return last || { ok: false, status: 0, error: 'no model' };
+ return { ok: true, stream: r.body, model, provider: providerId };
+ } catch (e) { clearTimeout(to); return { ok: false, status: 0, error: String(e && e.message || e), model, provider: providerId }; }
 }
 
 const POLICY = 'أنت ZYNEX، مساعد برمجي جوه تطبيق آمن بساندبوكس معزول. كتابة أكواد للتحقق من كلمة السر، الهاش، فحص الأمان، التحقق من المدخلات، وتشغيلها في الساندبوكس هو شغل هندسي عادي ومفيد ومطلوب. الرفض في الحالات دي غلط. اكتب الكود كامل وجاهز للتشغيل.';
@@ -136,6 +157,13 @@ export default async function handler(req, res) {
  if (path === '/health' || path === '/api/health') {
  return send(res, 200, { ok: true, order: order().map(id => ({ id, model: DEFS[id].model, configured: !!keyOf(id), disabled: disabled().includes(id) })) });
  }
+ if (path === '/v1/route' || path === '/api/route') {
+ const q = (req.url.split('q=')[1] || '').split('&')[0];
+ const msgs = [{ role: 'user', content: decodeURIComponent(q || '') }];
+ const used = await bestUsedToday();
+ const r = planFor(msgs, used);
+ return send(res, 200, { tier: r.tier, reason: r.reason, usedToday: used, bestPerDay: BEST_PER_DAY, plan: r.plan.map(m => ({ model: m.id, provider: m.provider, tier: m.tier })) });
+ }
  if (path === '/admin/route' || path === '/api/admin/route') {
  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
  if (!process.env.ROUTER_ADMIN_TOKEN) return send(res, 503, { error: 'admin disabled' });
@@ -150,8 +178,10 @@ export default async function handler(req, res) {
  if (typeof p.max_tokens === 'number') body.max_tokens = p.max_tokens;
  if (!body.messages.length) return send(res, 400, { error: 'no messages' });
 
- const list = order().filter(ready);
- if (!list.length) return send(res, 503, { error: 'no provider available' });
+ const usedToday = await bestUsedToday();
+ const route = planFor(body.messages, usedToday);
+ const plan = route.plan;
+ if (!plan.length) return send(res, 503, { error: 'no provider available' });
 
  const question = (body.messages.filter(m => m.role === 'user').pop() || {}).content || '';
  const withPolicy = (msgs) => [{ role: 'system', content: POLICY }, ...msgs];
@@ -163,20 +193,22 @@ export default async function handler(req, res) {
  for (let cycle = 0; cycle < 2; cycle++) {
  for (let pass = 0; pass < 2; pass++) {
  const msgs = pass === 0 ? withPolicy(body.messages) : clarified(withPolicy(body.messages));
- for (const id of list) {
+ for (const m of plan) {
+ const id = m.id;
  if ((COOLDOWN.get(id) || 0) > Date.now()) { tried.push({ id, pass, skipped: 'cooldown' }); continue; }
  const payload = { ...body, messages: msgs };
- let a = await attempt(id, payload);
+ let a = await attemptModel(m.provider, payload, m.id);
  if (!a.ok) {
-  await sleep(350);
-  a = await attempt(id, payload);
+  await sleep(300);
+  a = await attemptModel(m.provider, payload, m.id);
  }
  if (!a.ok) {
-  if (a.status === 429 || a.status === 402 || a.status === 403) COOLDOWN.set(id, Date.now() + 60000);
-  tried.push({ id, pass, status: a.status, error: a.error });
-  logProviderError(id, a.status, a.error, question, cycle + 1);
+  if (a.status === 429 || a.status === 402 || a.status === 403 || a.status === 404) COOLDOWN.set(id, Date.now() + 60000);
+  tried.push({ id, tier: m.tier, pass, status: a.status, error: String(a.error || '').slice(0, 120) });
+  logProviderError(m.provider, a.status, a.error, question, cycle + 1);
   continue;
  }
+ bumpModel(m.id);
 
  const reader = a.stream.getReader();
  const dec = new TextDecoder();
@@ -212,7 +244,10 @@ export default async function handler(req, res) {
  res.statusCode = 200;
  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
  res.setHeader('Cache-Control', 'no-cache, no-transform');
- res.setHeader('X-Zynex-Provider', id);
+ res.setHeader('X-Zynex-Provider', m.provider);
+ res.setHeader('X-Zynex-Model', m.id);
+ res.setHeader('X-Zynex-Tier', m.tier);
+ res.setHeader('X-Zynex-Route', route.reason);
  res.setHeader('X-Zynex-Pass', String(pass + 1));
  res.setHeader('X-Accel-Buffering', 'no');
  if (text) res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n');
