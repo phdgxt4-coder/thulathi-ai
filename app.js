@@ -13,8 +13,8 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=65";
-import * as APK from "./apk.js?v=65";
+import * as L from "./logic.js?v=66";
+import * as APK from "./apk.js?v=66";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -743,7 +743,7 @@ function renderPersonas(){
         '<span class="role">' + esc(p.specialty || "") + "</span></span>" +
         '<span class="desc">' + esc(c.desc) + "</span>" +
         '<span class="tags">' + (c.tags || []).filter(Boolean).map(t => '<span class="ptag">' + esc(t) + "</span>").join("") + "</span></span>" +
-      '<span class="chev">' + icon("chev", 18) + "</span></button>";
+      (me && me.role === "admin" ? '<span class="chev">' + icon("chev", 18) + "</span>" : "") + "</button>";
   }).join("");
 }
 
@@ -1268,12 +1268,6 @@ document.addEventListener("click", async ev => {
   const b = ev.target.closest("[data-apk-build]");
   const d = ev.target.closest("[data-apk-dl]");
   if(!b && !d) return;
-  const wantJob = (b || d).dataset.apkBuild || (b || d).dataset.apkDl;
-  const cur = APK.apkJob();
-  if(!cur || cur.id !== wantJob){
-    const row = msgs.find(x => x.file && x.file.job === wantJob);
-    APK.apkSetJob({ id: wantJob, name: (row && row.file.name) || "app.apk", files: (row && row.file.files) || 0, state: "ready" });
-  }
   if(!APK.apkJob()){ toast("مفيش ملف مفتوح."); return; }
   if(b){
     b.disabled = true;
