@@ -320,6 +320,7 @@ async function personaSkills(tok, personaId){
 
 const GREETING = /^(\s*)(ازيك|إزيك|ازيك يا|إزيك يا|اهلا|أهلا|أهلاً|هاي|هالو|هالو|hi|hello|hey|صباح الخير|صباح النور|مساء الخير|مساء النور|شكرا|شكراً|متشكر|تسلم|تسلمي|تمام|ماشي|اوك|أوك|ok|okay|مع السلامة|باي|سلام|السلام عليكم|اخبارك|أخبارك|إيه الأخبار|ايه الاخبار|عامل ايه|عاملة ايه|إيه الأخبار يا)/i;
 const QUESTIONISH = /(\?|؟|ايه|إيه|ازاي|إزاي|ليه|امتى|متى|فين|كام|مين|هل|يعني|اشرح|قولي|اعملي|اكتبلي|ساعدني|عايز|محتاج|ابحث|دور)/i;
+const SELFQ = /(انت مين|إنت مين|مين انت|مين إنت|اسمك ايه|اسمك إيه|انت بتعمل ايه|إنت بتعمل ايه|انت مين يا|عرف بنفسك|انت مين\؟)/i;
 function isSmallTalk(q){
  const t = String(q || '').trim();
  if(!t) return true;
@@ -542,8 +543,9 @@ export default async function handler(req, res){
 
  // live web search (model-written query first), then one model pass over the results
  const smallTalk = isSmallTalk(question);
+ const selfQ = !smallTalk && SELFQ.test(String(question || ''));
  let web = { provider: 'none', results: [] };
- if(!smallTalk){
+ if(!smallTalk && !selfQ){
   const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
   web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
   if(tok) await step(bumpStat(tok, web.provider), 1200);
@@ -552,7 +554,7 @@ export default async function handler(req, res){
  const helper = helperMode;
  const skills = helper ? [] : await personaSkills(tok, persona || 'ages');
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
- const ctxLine = contextLine ? ('\n- سياق التطبيق اللي انت جواه: ' + String(contextLine).slice(0, 300) + '. استخدمه لو المستخدم سأل عن التطبيق نفسه أو عن حاجة جواه.') : '';
+ const idLine = contextLine ? ('\n- انت شغال جوه: ' + String(contextLine).slice(0, 300) + '. لو المستخدم سأل انت مين أو عن التطبيق، عرّف نفسك من السطر ده، ومتقولش إنك مساعد عام ولا تذكر ZYNEX.') : '';
  const SYS_SMALLTALK = 'أنت مساعد ودود جوه تطبيق محادثة. رد على التحية أو الشكر أو الكلام العابر بشكل طبيعي وقصير جدًا (سطر أو سطرين)، واسأله تحب تساعد في إيه. ممنوع تدوّر على النت وممنوع تقول «مش لاقي معلومة» وممنوع أي كلام عن البحث.' + ctxLine;
  const SYS_HELPER = 'أنت مساعد ذكي ودود جوه تطبيق محادثة. رد بالعربي وبالمصري، طبيعي ومختصر (٤ سطور كتير عليه)، من غير أي إطار بحث ولا «أنا باحث» ولا ملخص تنفيذي ولا قايمة مصادر، إلا لو المستخدم طلب مصادر صريح. لو معاك نتائج بحث استخدمها في الكلام بشكل طبيعي من غير ما تسمّيها.'
   + '\n- متقولش إنك بتدوّر ولا تنسب لمصادر إلا لو اتطلب منك.';
@@ -563,7 +565,8 @@ export default async function handler(req, res){
   + '\n- لو السؤال عن إصدار أو رقم أو سعر: اكتب الرقم نفسه صريح ومعاه تاريخه لو موجود.'
   + '\n- لو السؤال مقارنة: اذكر كل طرف برقمه/حالته، وبعدين سطر «الفرق» يقول إيه اللي مختلف بالظبط.'
   + '\n- لو النتائج مفيهاش المعلومة: جاوب من معرفتك العامة بشكل عادي ومفيد، وقول في سطر إن ده مش من البحث. أما لو السؤال عن رقم أو سعر أو إصدار أو خبر ومفيش في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده، ومتخمّنش.';
- const SYS = smallTalk ? SYS_SMALLTALK : (helper ? SYS_HELPER + ctxLine : SYS_RESEARCHER + ctxLine);
+ const SYS_SELF = 'أنت المساعد اللي جوه التطبيق. رد على سؤال «انت مين» أو عن التطبيق من السياق اللي تحت، بجملة أو اتنين، من غير أي تدوير ولا ذكر ZYNEX.' + idLine;
+ const SYS = smallTalk ? SYS_SMALLTALK : selfQ ? SYS_SELF : (helper ? SYS_HELPER + idLine : SYS_RESEARCHER + idLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  let answer = cleanAnswer((await step(askModel(messages), 6000)) || '');
