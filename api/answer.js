@@ -167,6 +167,42 @@ async function searchMojeek(q){
   }catch(e){ return null; }
 }
 
+async function searchBing(q){
+  try{
+    const r = await fetch('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&setlang=ar', {
+      headers: { 'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36', 'Accept-Language':'ar,en;q=0.8' }
+    });
+    if(!r.ok) return null;
+    const html = await r.text();
+    const out = [];
+    const re = /<li class="b_algo"[\s\S]*?<h2>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<p[^>]*>([\s\S]*?)<\/p>)?/g;
+    let m;
+    while((m = re.exec(html)) && out.length < 5){
+      const url = m[1];
+      if(url.indexOf('http') !== 0) continue;
+      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
+    }
+    return out.length ? out : null;
+  }catch(e){ return null; }
+}
+
+async function searchSearx(q){
+  const hosts = ['https://searx.be', 'https://search.bus-hit.me', 'https://priv.au'];
+  for(const h of hosts){
+    try{
+      const r = await fetch(h + '/search?q=' + encodeURIComponent(q) + '&format=json', {
+        headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept':'application/json' }
+      });
+      if(!r.ok) continue;
+      const j = await r.json().catch(()=>null);
+      const items = (j && j.results) || [];
+      if(!items.length) continue;
+      return items.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0,300) })).filter(x => x.url);
+    }catch(e){}
+  }
+  return null;
+}
+
 async function searchWeb(q){
   const chain = [];
   if(TAVILY_KEY){
@@ -183,6 +219,12 @@ async function searchWeb(q){
   const mj = await searchMojeek(q);
   if(mj && mj.length) return { provider:'mojeek', results: mj };
   chain.push('mojeek');
+  const bing = await searchBing(q);
+  if(bing && bing.length) return { provider:'bing', results: bing };
+  chain.push('bing');
+  const sx = await searchSearx(q);
+  if(sx && sx.length) return { provider:'searxng', results: sx };
+  chain.push('searxng');
   const wk = await searchWikipedia(q);
   if(wk && wk.length) return { provider:'wikipedia', results: wk };
   chain.push('wikipedia');
@@ -231,6 +273,8 @@ export default async function handler(req, res){
     const ddg = await searchDuckDuckGo(q); out['ddg-html'] = ddg ? ddg.length : 0;
     const dda = await searchDDGApi(q); out['ddg-api'] = dda ? dda.length : 0;
     const mj = await searchMojeek(q); out['mojeek'] = mj ? mj.length : 0;
+    const bing = await searchBing(q); out['bing'] = bing ? bing.length : 0;
+    const sx = await searchSearx(q); out['searxng'] = sx ? sx.length : 0;
     const wk = await searchWikipedia(q); out['wikipedia'] = wk ? wk.length : 0;
     if(TAVILY_KEY){ const tv = await searchTavily(q); out['tavily'] = tv ? tv.length : 0; }
     return send(res, 200, { query: q, results: out, ms: Date.now() - t0, tavilyConfigured: !!TAVILY_KEY });
