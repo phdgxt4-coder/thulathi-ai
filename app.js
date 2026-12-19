@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=45";
+} from "./logic.js?v=46";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -415,11 +415,14 @@ function codeBlockHtml(lang, code, tool){
 }
 
 function stripSpeaker(text, name){
-  let t = String(text || "").replace(/^\s+/, "");
+  let t = String(text || "").replace(/^[\s\u200e\u200f]+/, "");
   const names = allPersonas().map(x => String(x.name || "")).filter(Boolean);
   for(const n of names){
-    const re = new RegExp("^" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[:：]\\s*");
-    if(re.test(t)) return t.replace(re, "");
+    for(const sep of [":", "："]){
+      if(t.indexOf(n + sep) === 0){
+        return t.slice((n + sep).length).replace(/^[\s\u200e\u200f]+/, "");
+      }
+    }
   }
   return t;
 }
