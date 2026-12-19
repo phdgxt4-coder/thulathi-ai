@@ -6,7 +6,7 @@ const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
 const SECRET = process.env.LEARN_SECRET || '';
 const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
 const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
-const MAX_TOPICS = Number(process.env.LEARN_MAX_TOPICS || 3);
+const MAX_TOPICS = Number(process.env.LEARN_MAX_TOPICS || 5);
 
 // أولويات التعلّم: بايثون الأول، وبعدها Java/JavaScript/HTML، وبعدها C++
 const TIERS = [
@@ -77,6 +77,13 @@ const TIERS = [
 ];
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+function laneFor(topic){
+  const t = String(topic || '').toLowerCase();
+  if(/بايثون|python|java|javascript|html|c\+\+|كود|برمج/.test(t)) return 'leo';
+  if(/اشرح|شرح|درس|تعلم|مذاكرة|امتحان|تبسيط/.test(t)) return 'iris';
+  return 'max';
+}
 
 async function adminToken(){
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
@@ -202,7 +209,7 @@ export default async function handler(req, res){
         await fsWrite(token, id, {
           topic: S(topic),
           answer: S(best.trim()),
-          persona: S('iris'),
+          persona: S(laneFor(topic)),
           searchText: S(topic + ' ' + best.trim()),
           sourcesJson: S(JSON.stringify(sources)),
           learnedAt: S(new Date().toISOString()),
