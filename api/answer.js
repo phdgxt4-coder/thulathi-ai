@@ -5,353 +5,420 @@ const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
 const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
-const TAVILY_KEY = process.env.TAVILY_KEY || '';
+const TAVILY_KEYS = (process.env.TAVILY_API_KEYS || [process.env.TAVILY_KEY, process.env.TAVILY_API_KEY, process.env.TAVILY_API_KEY_2].filter(Boolean).join(','))
+ .split(',').map(x => x.trim()).filter(Boolean);
+const TAVILY_KEY = TAVILY_KEYS[0] || '';
+const SERPER_KEY = process.env.SERPER_API_KEY || process.env.SERPER_KEY || '';
+const SERPER_CREDITS_START = Number(process.env.SERPER_CREDITS_START || 2500);
 const GOOGLE_KEY = process.env.GOOGLE_SEARCH_API_KEY || '';
 const GOOGLE_CX = process.env.GOOGLE_SEARCH_CX || '';
 
-const CACHE = new Map();               // question -> {at, payload}
+const CACHE = new Map(); // question -> {at, payload}
 const CACHE_TTL = 30 * 60 * 1000;
 const CACHE_MAX = 200;
 
 function cors(res){
-  res.setHeader('Access-Control-Allow-Origin', ALLOW);
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+ res.setHeader('Access-Control-Allow-Origin', ALLOW);
+ res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+ res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
 }
 const send = (res, code, obj) => { cors(res); res.statusCode = code; res.setHeader('Content-Type','application/json; charset=utf-8'); res.end(JSON.stringify(obj)); };
 
 const norm = (s) => String(s||'').toLowerCase()
-  .replace(/[\u064B-\u065F\u0670]/g,'').replace(/[إأآا]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
-  .replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
+ .replace(/[\u064B-\u065F\u0670]/g,'').replace(/[إأآا]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+ .replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
 
 async function token(){
-  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken:true })
-  });
-  const j = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error('auth');
-  return j.idToken;
+ const r = await fetch(\`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}\`, {
+ method:'POST', headers:{'Content-Type':'application/json'},
+ body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken:true })
+ });
+ const j = await r.json().catch(()=>({}));
+ if(!r.ok) throw new Error('auth');
+ return j.idToken;
 }
 
 async function readStore(tok){
-  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400`, { headers:{ Authorization:'Bearer '+tok } });
-  const j = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error('store read');
-  return (j.documents || []).map(d => {
-    const f = d.fields || {};
-    return {
-      id: (d.name || '').split('/').pop(),
-      topic: (f.topic && f.topic.stringValue) || '',
-      answer: (f.answer && f.answer.stringValue) || '',
-      persona: (f.persona && f.persona.stringValue) || '',
-      searchText: (f.searchText && f.searchText.stringValue) || '',
-      learnedAt: (f.learnedAt && f.learnedAt.stringValue) || '',
-      sources: JSON.parse((f.sourcesJson && f.sourcesJson.stringValue) || '[]')
-    };
-  });
+ const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400\`, { headers:{ Authorization:'Bearer '+tok } });
+ const j = await r.json().catch(()=>({}));
+ if(!r.ok) throw new Error('store read');
+ return (j.documents || []).map(d => {
+ const f = d.fields || {};
+ return {
+ id: (d.name || '').split('/').pop(),
+ topic: (f.topic && f.topic.stringValue) || '',
+ answer: (f.answer && f.answer.stringValue) || '',
+ persona: (f.persona && f.persona.stringValue) || '',
+ searchText: (f.searchText && f.searchText.stringValue) || '',
+ learnedAt: (f.learnedAt && f.learnedAt.stringValue) || '',
+ sources: JSON.parse((f.sourcesJson && f.sourcesJson.stringValue) || '[]')
+ };
+ });
 }
 
 async function writeStore(tok, entry){
-  const id = 'k_' + Buffer.from(norm(entry.topic)).toString('hex').slice(0,40) + '_' + Date.now().toString(36);
-  const fields = {
-    topic: { stringValue: entry.topic },
-    answer: { stringValue: entry.answer },
-    persona: { stringValue: entry.persona || 'max' },
-    searchText: { stringValue: (entry.topic + ' ' + entry.answer).slice(0, 9000) },
-    sourcesJson: { stringValue: JSON.stringify(entry.sources || []) },
-    learnedAt: { stringValue: new Date().toISOString() }
-  };
-  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}`, {
-    method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields })
-  });
-  return r.ok ? id : null;
+ const id = 'k_' + Buffer.from(norm(entry.topic)).toString('hex').slice(0,40) + '_' + Date.now().toString(36);
+ const fields = {
+ topic: { stringValue: entry.topic },
+ answer: { stringValue: entry.answer },
+ persona: { stringValue: entry.persona || 'max' },
+ searchText: { stringValue: (entry.topic + ' ' + entry.answer).slice(0, 9000) },
+ sourcesJson: { stringValue: JSON.stringify(entry.sources || []) },
+ learnedAt: { stringValue: new Date().toISOString() }
+ };
+ const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}\`, {
+ method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields })
+ });
+ return r.ok ? id : null;
 }
 
 function score(q, entry){
-  const qs = norm(q).split(' ').filter(w => w.length > 2);
-  if(!qs.length) return 0;
-  const hay = norm((entry.topic||'') + ' ' + (entry.searchText||'') + ' ' + (entry.answer||''));
-  let hits = 0;
-  for(const w of qs) if(hay.indexOf(w) !== -1) hits++;
-  return hits / qs.length;
+ const qs = norm(q).split(' ').filter(w => w.length > 2);
+ if(!qs.length) return 0;
+ const hay = norm((entry.topic||'') + ' ' + (entry.searchText||'') + ' ' + (entry.answer||''));
+ let hits = 0;
+ for(const w of qs) if(hay.indexOf(w) !== -1) hits++;
+ return hits / qs.length;
 }
 
 /* ---------- search: Tavily when a key exists, keyless DuckDuckGo otherwise ---------- */
-async function searchTavily(q){
-  const r = await fetch('https://api.tavily.com/search', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ api_key: TAVILY_KEY, query: q, max_results: 5, search_depth: 'basic', include_answer: false })
+async function searchTavilyKey(q, key){
+ if(!key) return null;
+ let r;
+ try{
+  r = await fetch('https://api.tavily.com/search', {
+   method:'POST', headers:{'Content-Type':'application/json'},
+   body: JSON.stringify({ api_key: key, query: q, max_results: 5, search_depth: 'basic', include_answer: false })
   });
-  if(!r.ok) return null;
-  const j = await r.json().catch(()=>null);
-  if(!j || !Array.isArray(j.results)) return null;
-  return j.results.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0, 400) })).filter(x => x.url);
+ }catch(e){ return null; }
+ if(!r.ok) return null;
+ const j = await r.json().catch(()=>null);
+ if(!j || !Array.isArray(j.results)) return null;
+ return j.results.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0, 400) })).filter(x => x.url);
 }
+async function searchTavily(q){ return await searchTavilyKey(q, TAVILY_KEYS[0]); }
 
 function stripTags(s){
-  return String(s||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+ return String(s||'').replace(/<[^>]*>/g,' ').replace(/&/g,'&').replace(/"/g,'"').replace(/'/g,"'").replace(/</g,'<').replace(/>/g,'>').replace(/\s+/g,' ').trim();
 }
 
 async function searchDuckDuckGo(q){
-  try{
-    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), {
-      headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' }
-    });
-    if(!r.ok) return null;
-    const html = await r.text();
-    const out = [];
-    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g;
-    let m;
-    while((m = re.exec(html)) && out.length < 5){
-      let url = m[1];
-      const u = url.match(/uddg=([^&]+)/);
-      if(u) url = decodeURIComponent(u[1]);
-      if(url.indexOf('http') !== 0) continue;
-      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
-    }
-    return out.length ? out : null;
-  }catch(e){ return null; }
+ try{
+ const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), {
+ headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' }
+ });
+ if(!r.ok) return null;
+ const html = await r.text();
+ const out = [];
+ const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g;
+ let m;
+ while((m = re.exec(html)) && out.length < 5){
+ let url = m[1];
+ const u = url.match(/uddg=([^&]+)/);
+ if(u) url = decodeURIComponent(u[1]);
+ if(url.indexOf('http') !== 0) continue;
+ out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
+ }
+ return out.length ? out : null;
+ }catch(e){ return null; }
 }
 
 async function searchDDGApi(q){
-  try{
-    const r = await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q), { headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' } });
-    if(!r.ok) return null;
-    const j = await r.json().catch(()=>null);
-    if(!j) return null;
-    const out = [];
-    if(j.AbstractText){
-      out.push({ title: j.Heading || q, url: j.AbstractURL || ('https://duckduckgo.com/?q=' + encodeURIComponent(q)), snippet: j.AbstractText.slice(0, 400) });
-    }
-    for(const t of (j.RelatedTopics || []).slice(0, 6)){
-      const items = t.Topics ? t.Topics : [t];
-      for(const x of items){
-        if(x.Text && x.FirstURL && out.length < 5) out.push({ title: x.Text.slice(0,100), url: x.FirstURL, snippet: x.Text.slice(0,300) });
-      }
-    }
-    return out.length ? out : null;
-  }catch(e){ return null; }
+ try{
+ const r = await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q), { headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' } });
+ if(!r.ok) return null;
+ const j = await r.json().catch(()=>null);
+ if(!j) return null;
+ const out = [];
+ if(j.AbstractText){
+ out.push({ title: j.Heading || q, url: j.AbstractURL || ('https://duckduckgo.com/?q=' + encodeURIComponent(q)), snippet: j.AbstractText.slice(0, 400) });
+ }
+ for(const t of (j.RelatedTopics || []).slice(0, 6)){
+ const items = t.Topics ? t.Topics : [t];
+ for(const x of items){
+ if(x.Text && x.FirstURL && out.length < 5) out.push({ title: x.Text.slice(0,100), url: x.FirstURL, snippet: x.Text.slice(0,300) });
+ }
+ }
+ return out.length ? out : null;
+ }catch(e){ return null; }
 }
 
 async function searchWikipedia(q){
-  try{
-    const u = 'https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&format=json&srlimit=5';
-    const r = await fetch(u, { headers: { 'User-Agent':'ZYNEX/1.0 (learning bot; contact: phdgxt4@gmail.com)', 'Accept-Language':'ar,en;q=0.8' } });
-    if(!r.ok) return null;
-    const j = await r.json().catch(()=>null);
-    const items = (j && j.query && j.query.search) || [];
-    if(!items.length) return null;
-    return items.slice(0,5).map(x => ({
-      title: x.title,
-      url: 'https://ar.wikipedia.org/wiki/' + encodeURIComponent(String(x.title).replace(/ /g,'_')),
-      snippet: stripTags(x.snippet || '')
-    }));
-  }catch(e){ return null; }
+ try{
+ const u = 'https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&format=json&srlimit=5';
+ const r = await fetch(u, { headers: { 'User-Agent':'ZYNEX/1.0 (learning bot; contact: phdgxt4@gmail.com)', 'Accept-Language':'ar,en;q=0.8' } });
+ if(!r.ok) return null;
+ const j = await r.json().catch(()=>null);
+ const items = (j && j.query && j.query.search) || [];
+ if(!items.length) return null;
+ return items.slice(0,5).map(x => ({
+ title: x.title,
+ url: 'https://ar.wikipedia.org/wiki/' + encodeURIComponent(String(x.title).replace(/ /g,'_')),
+ snippet: stripTags(x.snippet || '')
+ }));
+ }catch(e){ return null; }
 }
 
 async function searchMojeek(q){
-  try{
-    const r = await fetch('https://www.mojeek.com/search?q=' + encodeURIComponent(q), {
-      headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)' }
-    });
-    if(!r.ok) return null;
-    const html = await r.text();
-    const out = [];
-    const re = /<a[^>]+class="ob"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-    let m;
-    while((m = re.exec(html)) && out.length < 5){
-      const url = m[1];
-      if(url.indexOf('http') !== 0) continue;
-      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: '' });
-    }
-    return out.length ? out : null;
-  }catch(e){ return null; }
+ try{
+ const r = await fetch('https://www.mojeek.com/search?q=' + encodeURIComponent(q), {
+ headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)' }
+ });
+ if(!r.ok) return null;
+ const html = await r.text();
+ const out = [];
+ const re = /<a[^>]+class="ob"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+ let m;
+ while((m = re.exec(html)) && out.length < 5){
+ const url = m[1];
+ if(url.indexOf('http') !== 0) continue;
+ out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: '' });
+ }
+ return out.length ? out : null;
+ }catch(e){ return null; }
 }
 
 async function searchBing(q){
-  try{
-    const r = await fetch('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&setlang=ar', {
-      headers: { 'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36', 'Accept-Language':'ar,en;q=0.8' }
-    });
-    if(!r.ok) return null;
-    const html = await r.text();
-    const out = [];
-    const re = /<li class="b_algo"[\s\S]*?<h2>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<p[^>]*>([\s\S]*?)<\/p>)?/g;
-    let m;
-    while((m = re.exec(html)) && out.length < 5){
-      const url = m[1];
-      if(url.indexOf('http') !== 0) continue;
-      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
-    }
-    return out.length ? out : null;
-  }catch(e){ return null; }
+ try{
+ const r = await fetch('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&setlang=ar', {
+ headers: { 'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36', 'Accept-Language':'ar,en;q=0.8' }
+ });
+ if(!r.ok) return null;
+ const html = await r.text();
+ const out = [];
+ const re = / \s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<p[^>]*>([\s\S]*?)<\/p>)?/g;
+ let m;
+ while((m = re.exec(html)) && out.length < 5){
+ const url = m[1];
+ if(url.indexOf('http') !== 0) continue;
+ out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: stripTags(m[3]||'').slice(0,300) });
+ }
+ return out.length ? out : null;
+ }catch(e){ return null; }
 }
 
 async function searchSearx(q){
-  const hosts = ['https://searx.be', 'https://search.bus-hit.me', 'https://priv.au'];
-  for(const h of hosts){
-    try{
-      const r = await fetch(h + '/search?q=' + encodeURIComponent(q) + '&format=json', {
-        headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept':'application/json' }
-      });
-      if(!r.ok) continue;
-      const j = await r.json().catch(()=>null);
-      const items = (j && j.results) || [];
-      if(!items.length) continue;
-      return items.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0,300) })).filter(x => x.url);
-    }catch(e){}
-  }
-  return null;
+ const hosts = ['https://searx.be', 'https://search.bus-hit.me', 'https://priv.au'];
+ for(const h of hosts){
+ try{
+ const r = await fetch(h + '/search?q=' + encodeURIComponent(q) + '&format=json', {
+ headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept':'application/json' }
+ });
+ if(!r.ok) continue;
+ const j = await r.json().catch(()=>null);
+ const items = (j && j.results) || [];
+ if(!items.length) continue;
+ return items.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0,300) })).filter(x => x.url);
+ }catch(e){}
+ }
+ return null;
 }
 
 async function searchGoogle(q){
-  if(!GOOGLE_KEY || !GOOGLE_CX) return { skipped:true, results:null };
-  try{
-    const u = 'https://www.googleapis.com/customsearch/v1?key=' + encodeURIComponent(GOOGLE_KEY) + '&cx=' + encodeURIComponent(GOOGLE_CX) + '&num=5&hl=ar&q=' + encodeURIComponent(q);
-    const r = await fetch(u);
-    if(!r.ok){
-      const t = await r.text().catch(()=> '');
-      return { skipped:true, quota:/quota|rateLimit|dailyLimit|429|403/i.test(r.status + ' ' + t), results:null };
-    }
-    const j = await r.json().catch(()=>null);
-    const items = (j && j.items) || [];
-    if(!items.length) return { skipped:false, results:null };
-    return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
-  }catch(e){ return { skipped:true, results:null }; }
+ if(!GOOGLE_KEY || !GOOGLE_CX) return { skipped:true, results:null };
+ try{
+ const u = 'https://www.googleapis.com/customsearch/v1?key=' + encodeURIComponent(GOOGLE_KEY) + '&cx=' + encodeURIComponent(GOOGLE_CX) + '&num=5&hl=ar&q=' + encodeURIComponent(q);
+ const r = await fetch(u);
+ if(!r.ok){
+ const t = await r.text().catch(()=> '');
+ return { skipped:true, quota:/quota|rateLimit|dailyLimit|429|403/i.test(r.status + ' ' + t), results:null };
+ }
+ const j = await r.json().catch(()=>null);
+ const items = (j && j.items) || [];
+ if(!items.length) return { skipped:false, results:null };
+ return { skipped:false, results: items.slice(0,8).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
+ }catch(e){ return { skipped:true, results:null }; }
 }
 
 async function searchSerper(q){
-  const key = process.env.SERPER_KEY || '';
-  if(!key) return { skipped:true, results:null };
-  try{
-    const r = await fetch('https://google.serper.dev/search', {
-      method:'POST', headers:{ 'X-API-KEY': key, 'Content-Type':'application/json' },
-      body: JSON.stringify({ q, num: 5, hl: 'ar' })
-    });
-    if(!r.ok) return { skipped:true, quota: r.status === 429 || r.status === 403, results:null };
-    const j = await r.json().catch(()=>null);
-    const items = (j && j.organic) || [];
-    if(!items.length) return { skipped:false, results:null };
-    return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
-  }catch(e){ return { skipped:true, results:null }; }
+ const key = SERPER_KEY;
+ if(!key) return { skipped:true, results:null };
+ try{
+ const r = await fetch('https://google.serper.dev/search', {
+ method:'POST', headers:{ 'X-API-KEY': key, 'Content-Type':'application/json' },
+ body: JSON.stringify({ q, num: 10, hl: 'ar' })
+ });
+ if(!r.ok) return { skipped:true, quota: r.status === 429 || r.status === 403, results:null };
+ const j = await r.json().catch(()=>null);
+ const items = (j && j.organic) || [];
+ if(!items.length) return { skipped:false, results:null };
+ return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
+ }catch(e){ return { skipped:true, results:null }; }
 }
 
-const SEARCH_ORDER = (process.env.SEARCH_ORDER || 'serper,tavily,wikipedia,google,ddg,ddg-api,mojeek,bing,searxng')
-  .split(',').map(x => x.trim()).filter(Boolean);
+const SEARCH_ORDER = (process.env.SEARCH_ORDER || 'serper,tavily,tavily2,wikipedia,google,ddg,ddg-api,mojeek,bing,searxng')
+ .split(',').map(x => x.trim()).filter(Boolean);
 
 const SEARCHERS = {
-  serper:    { needsKey: 'SERPER_KEY',    run: async (q) => { const r = await searchSerper(q); return r.results; } },
-  tavily:    { needsKey: 'TAVILY_KEY',    run: async (q) => (TAVILY_KEY ? await searchTavily(q) : null) },
-  wikipedia: { needsKey: null,            run: async (q) => await searchWikipedia(q) },
-  google:    { needsKey: 'GOOGLE_SEARCH_API_KEY', run: async (q) => { const r = await searchGoogle(q); return r.results; } },
-  ddg:       { needsKey: null,            run: async (q) => await searchDuckDuckGo(q) },
-  'ddg-api': { needsKey: null,            run: async (q) => await searchDDGApi(q) },
-  mojeek:    { needsKey: null,            run: async (q) => await searchMojeek(q) },
-  bing:      { needsKey: null,            run: async (q) => await searchBing(q) },
-  searxng:   { needsKey: null,            run: async (q) => await searchSearx(q) },
+ serper: { has: () => !!SERPER_KEY, run: async (q) => { const r = await searchSerper(q); return r.results; } },
+ tavily: { has: () => !!TAVILY_KEYS[0], run: async (q) => await searchTavilyKey(q, TAVILY_KEYS[0]) },
+ tavily2: { has: () => !!TAVILY_KEYS[1], run: async (q) => await searchTavilyKey(q, TAVILY_KEYS[1]) },
+ wikipedia: { has: () => true, run: async (q) => await searchWikipedia(q) },
+ google: { has: () => !!process.env.GOOGLE_SEARCH_API_KEY, run: async (q) => { const r = await searchGoogle(q); return r.results; } },
+ ddg: { has: () => true, run: async (q) => await searchDuckDuckGo(q) },
+ 'ddg-api': { has: () => true, run: async (q) => await searchDDGApi(q) },
+ mojeek: { has: () => true, run: async (q) => await searchMojeek(q) },
+ bing: { has: () => true, run: async (q) => await searchBing(q) },
+ searxng: { has: () => true, run: async (q) => await searchSearx(q) },
 };
 
+/* عدّاد يومي لكل مزوّد + رصيد Serper المتبقي */
+const FS_BASE = () => `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+async function bumpStat(tok, provider){
+ if(!tok || !provider || provider === 'none') return;
+ try{
+  const day = new Date().toISOString().slice(0,10);
+  await fetch(FS_BASE() + ':commit', {
+   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${PROJECT}/databases/(default)/documents/searchStats/${day}`,
+    fieldTransforms:[ { fieldPath: provider, increment:{ integerValue:'1' } } ] } } ] })
+  });
+ }catch(e){}
+ if(provider === 'serper') await bumpSerperCredits(tok);
+}
+async function bumpSerperCredits(tok){
+ try{
+  await fetch(FS_BASE() + ':commit', {
+   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${PROJECT}/databases/(default)/documents/searchStats/_totals`,
+    fieldTransforms:[ { fieldPath: 'serperUsed', increment:{ integerValue:'1' } } ] } } ] })
+  });
+  const r = await fetch(FS_BASE() + '/searchStats/_totals', { headers:{ Authorization:'Bearer ' + tok } });
+  const j = await r.json().catch(()=>null);
+  const used = Number((j && j.fields && j.fields.serperUsed && j.fields.serperUsed.integerValue) || 0);
+  await fetch(FS_BASE() + '/searchStats/_totals?updateMask.fieldPaths=creditsLeft', {
+   method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ fields:{ creditsLeft:{ integerValue:String(Math.max(0, SERPER_CREDITS_START - used)) } } })
+  });
+ }catch(e){}
+}
+
 async function searchWeb(q){
-  const chain = [];
-  for(const name of SEARCH_ORDER){
-    const p = SEARCHERS[name];
-    if(!p) { chain.push(name + ':unknown'); continue; }
-    if(p.needsKey && !process.env[p.needsKey]) { chain.push(name + ':no-key'); continue; }
-    let results = null;
-    try{ results = await p.run(q); }catch(e){ results = null; }
-    if(results && results.length) return { provider: name, results, chain };
-    chain.push(name + ':empty');
-  }
-  return { provider:'none', results: [], tried: chain };
+ const chain = [];
+ for(const name of SEARCH_ORDER){
+ const p = SEARCHERS[name];
+ if(!p) { chain.push(name + ':unknown'); continue; }
+ const available = p.has ? p.has() : (!p.needsKey || !!process.env[p.needsKey]);
+ if(!available) { chain.push(name + ':no-key'); continue; }
+ let results = null;
+ try{ results = await p.run(q); }catch(e){ results = null; }
+ if(results && results.length) return { provider: name, results, chain };
+ chain.push(name + ':empty');
+ }
+ return { provider:'none', results: [], tried: chain };
 }
 
 async function askModel(messages){
-  const r = await fetch(ROUTER + '/v1/chat/completions', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ messages })
-  });
-  if(!r.ok) return '';
-  const ct = r.headers.get('content-type') || '';
-  if(ct.indexOf('event-stream') === -1){ const j = await r.json(); return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || ''; }
-  const rd = r.body.getReader(); const dec = new TextDecoder(); let buf='', out='';
-  while(true){ const {done, value} = await rd.read(); if(done) break; buf += dec.decode(value,{stream:true});
-    const parts = buf.split('\n'); buf = parts.pop();
-    for(const line of parts){ const s = line.trim(); if(!s.startsWith('data:')) continue; const d = s.slice(5).trim(); if(d === '[DONE]') continue;
-      try{ const o = JSON.parse(d); const c = o.choices && o.choices[0] && o.choices[0].delta && o.choices[0].delta.content; if(c) out += c; }catch(e){} } }
-  return out;
+ const r = await fetch(ROUTER + '/v1/chat/completions', {
+ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ messages })
+ });
+ if(!r.ok) return '';
+ const ct = r.headers.get('content-type') || '';
+ if(ct.indexOf('event-stream') === -1){ const j = await r.json(); return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || ''; }
+ const rd = r.body.getReader(); const dec = new TextDecoder(); let buf='', out='';
+ while(true){ const {done, value} = await rd.read(); if(done) break; buf += dec.decode(value,{stream:true});
+ const parts = buf.split('\n'); buf = parts.pop();
+ for(const line of parts){ const s = line.trim(); if(!s.startsWith('data:')) continue; const d = s.slice(5).trim(); if(d === '[DONE]') continue;
+ try{ const o = JSON.parse(d); const c = o.choices && o.choices[0] && o.choices[0].delta && o.choices[0].delta.content; if(c) out += c; }catch(e){} } }
+ return out;
 }
 
 const SMALL_TALK = /^(اهلا|أهلا|هاي|hi|hello|ازيك|إزيك|صباح|مساء|شكرا|شكرًا|تمام|ماشي|ok|اوك|تسلم|thanks)\b/i;
 function durable(q){
-  const t = String(q||'').trim();
-  if(t.length < 18) return false;
-  if(SMALL_TALK.test(t)) return false;
-  return norm(t).split(' ').length >= 3;
+ const t = String(q||'').trim();
+ if(t.length < 18) return false;
+ if(SMALL_TALK.test(t)) return false;
+ return norm(t).split(' ').length >= 3;
 }
 
 export const config = { maxDuration: 60 };
 
 export default async function handler(req, res){
-  if(req.method === 'OPTIONS'){ cors(res); res.statusCode = 204; return res.end(); }
-  const url = new URL(req.url, 'http://x');
-  let question = url.searchParams.get('q') || '';
-  let persona = url.searchParams.get('persona') || '';
-  if(req.method === 'POST'){
-    let b = '';
-    await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
-    try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
+ if(req.method === 'OPTIONS'){ cors(res); res.statusCode = 204; return res.end(); }
+ const url = new URL(req.url, 'http://x');
+ let question = url.searchParams.get('q') || '';
+ let persona = url.searchParams.get('persona') || '';
+ if(req.method === 'POST'){
+ let b = '';
+ await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
+ try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
+ }
+ if(url.searchParams.get('search')){
+ const q = url.searchParams.get('search') || '';
+ const web = await searchWeb(q);
+ return send(res, 200, { query: q, provider: web.provider, chain: web.chain || [], results: web.results || [] });
+ }
+ if(url.searchParams.get('stats')){
+ try{
+  const tok = await token();
+  const day = new Date().toISOString().slice(0,10);
+  const out = {};
+  for(const p of [day, '_totals']){
+   const r = await fetch(FS_BASE() + '/searchStats/' + p, { headers:{ Authorization:'Bearer ' + tok } });
+   if(!r.ok) continue;
+   const j = await r.json().catch(()=>null);
+   const f = (j && j.fields) || {};
+   const flat = {};
+   for(const k of Object.keys(f)){ flat[k] = Number(f[k].integerValue || 0); }
+   out[p] = flat;
   }
-  if(url.searchParams.get('probe')){
-    const q = url.searchParams.get('probe') || 'test';
-    const out = {};
-    const t0 = Date.now();
-    const ddg = await searchDuckDuckGo(q); out['ddg-html'] = ddg ? ddg.length : 0;
-    const dda = await searchDDGApi(q); out['ddg-api'] = dda ? dda.length : 0;
-    const mj = await searchMojeek(q); out['mojeek'] = mj ? mj.length : 0;
-    const bing = await searchBing(q); out['bing'] = bing ? bing.length : 0;
-    const sx = await searchSearx(q); out['searxng'] = sx ? sx.length : 0;
-    const wk = await searchWikipedia(q); out['wikipedia'] = wk ? wk.length : 0;
-    if(TAVILY_KEY){ const tv = await searchTavily(q); out['tavily'] = tv ? tv.length : 0; }
-    return send(res, 200, { query: q, results: out, ms: Date.now() - t0, tavilyConfigured: !!TAVILY_KEY });
-  }
-  if(!question) return send(res, 400, { error: 'question required' });
+  return send(res, 200, { date: day, stats: out, serperCreditsStart: SERPER_CREDITS_START });
+ }catch(e){ return send(res, 500, { error:String(e && e.message || e) }); }
+ }
+ if(url.searchParams.get('probe')){
+ const q = url.searchParams.get('probe') || 'test';
+ const out = {};
+ const t0 = Date.now();
+ const ddg = await searchDuckDuckGo(q); out['ddg-html'] = ddg ? ddg.length : 0;
+ const dda = await searchDDGApi(q); out['ddg-api'] = dda ? dda.length : 0;
+ const mj = await searchMojeek(q); out['mojeek'] = mj ? mj.length : 0;
+ const bing = await searchBing(q); out['bing'] = bing ? bing.length : 0;
+ const sx = await searchSearx(q); out['searxng'] = sx ? sx.length : 0;
+ const wk = await searchWikipedia(q); out['wikipedia'] = wk ? wk.length : 0;
+ if(TAVILY_KEYS[0]){ const tv = await searchTavilyKey(q, TAVILY_KEYS[0]); out['tavily'] = tv ? tv.length : 0; }
+ if(TAVILY_KEYS[1]){ const tv2 = await searchTavilyKey(q, TAVILY_KEYS[1]); out['tavily2'] = tv2 ? tv2.length : 0; }
+ if(SERPER_KEY){ const sp = await searchSerper(q); out['serper'] = (sp.results || []).length; }
+ return send(res, 200, { query: q, results: out, ms: Date.now() - t0, tavilyConfigured: !!TAVILY_KEY });
+ }
+ if(!question) return send(res, 400, { error: 'question required' });
 
-  const ck = norm(question);
-  const hit = CACHE.get(ck);
-  if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
+ const ck = norm(question);
+ const hit = CACHE.get(ck);
+ if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
 
-  try{
-    const tok = await token();
-    const entries = await readStore(tok);
+ try{
+ const tok = await token();
+ const entries = await readStore(tok);
 
-    let best = null, bestScore = 0;
-    for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
-    if(best && bestScore >= 0.6){
-      const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
-      CACHE.set(ck, { at: Date.now(), payload });
-      return send(res, 200, payload);
-    }
+ let best = null, bestScore = 0;
+ for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
+ if(best && bestScore >= 0.6){
+ const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
+ CACHE.set(ck, { at: Date.now(), payload });
+ return send(res, 200, payload);
+ }
 
-    // live web search, then one model pass over the results
-    const web = await searchWeb(question);
-    await bumpStat(tok, web.provider);
-    const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
-    const messages = [
-      { role:'system', content: 'أنت ZYNEX. جاوب من نتائج البحث دي بس، باختصار وبالعربي، واذكر أرقام المصادر [1] [2] جوه الإجابة. لو النتائج مش كفاية قول إنك مش لاقي معلومة مؤكدة.' },
-      { role:'user', content: 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)') }
-    ];
-    const answer = await askModel(messages);
-    if(!answer) return send(res, 502, { error: 'no answer' });
+ // live web search, then one model pass over the results
+ const web = await searchWeb(question);
+ await bumpStat(tok, web.provider);
+ const ctx = web.results.map((x,i) => \`[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}\`).join('\n\n');
+ const messages = [
+ { role:'system', content: 'أنت ZYNEX. جاوب من نتائج البحث دي بس، باختصار وبالعربي، واذكر أرقام المصادر [1] [2] جوه الإجابة. لو النتائج مش كفاية قول إنك مش لاقي معلومة مؤكدة.' },
+ { role:'user', content: 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)') }
+ ];
+ const answer = await askModel(messages);
+ if(!answer) return send(res, 502, { error: 'no answer' });
 
-    let learned = null;
-    if(web.results.length && durable(question) && !(best && bestScore >= 0.45)){
-      learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
-    }
-    const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
-    CACHE.set(ck, { at: Date.now(), payload });
-    if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
-    return send(res, 200, payload);
-  }catch(e){
-    return send(res, 500, { error: String(e && e.message || e) });
-  }
+ let learned = null;
+ if(web.results.length && durable(question) && !(best && bestScore >= 0.45)){
+ learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
+ }
+ const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
+ CACHE.set(ck, { at: Date.now(), payload });
+ if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
+ return send(res, 200, payload);
+ }catch(e){
+ return send(res, 500, { error: String(e && e.message || e) });
+ }
 }
+
