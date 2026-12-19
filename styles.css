@@ -41,3 +41,19 @@
 
 [hidden]{display:none !important}
 @media(max-width:680px){.login-art{height:214px;margin-bottom:16px}}
+/* ===== ZYNEX: rich text inside assistant bubbles ===== */
+.message-text{display:block}
+.message-text p{margin:0 0 7px}
+.message-text p:last-child{margin-bottom:0}
+.message-text h3,.message-text h4,.message-text h5,.message-text h6{font-size:11px;line-height:1.7;margin:9px 0 5px;font-weight:600;color:#eef0fb}
+.message-text ul,.message-text ol{margin:5px 0 8px;padding-inline-start:15px;display:grid;gap:3px}
+.message-text li{line-height:1.9;color:#c6c9d8}
+.message-text hr{border:0;border-top:1px solid rgba(255,255,255,.09);margin:9px 0}
+.message-text blockquote{margin:7px 0;padding-inline-start:8px;border-inline-start:2px solid rgba(133,139,255,.4);color:#a7acc0}
+.message-text a{color:#a9adff;text-decoration:underline}
+.message-text i{color:#c9ccdb}
+.md-table-wrap{overflow-x:auto;margin:7px 0;max-width:100%}
+.md-table{width:100%;border-collapse:collapse;font-size:9px}
+.md-table th,.md-table td{border:1px solid rgba(255,255,255,.09);padding:5px 6px;text-align:right;vertical-align:top;line-height:1.7}
+.md-table th{background:rgba(255,255,255,.045);color:#e2e4ef;font-weight:600;white-space:nowrap}
+.md-table td{color:#c1c4d3}

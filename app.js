@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=10";
+} from "./logic.js?v=42";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -324,7 +324,54 @@ function inlineMd(s){
   let t = esc(s);
   t = t.replace(/`([^`]+)`/g, '<span class="inline-code">$1</span>');
   t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  t = t.replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   return t;
+}
+
+function tableCells(line){
+  return line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
+}
+function isTableSep(line){
+  return /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(line) && line.indexOf("|") > -1;
+}
+function mdText(chunk){
+  const lines = String(chunk || "").split("\n");
+  let html = "", list = null;
+  const closeList = () => { if(list){ html += "</" + list + ">"; list = null; } };
+  for(let i = 0; i < lines.length; i++){
+    const line = lines[i].replace(/\s+$/, "");
+    if(!line.trim()){ closeList(); continue; }
+    if(line.indexOf("|") > -1 && i + 1 < lines.length && isTableSep(lines[i + 1])){
+      closeList();
+      const head = tableCells(line);
+      let body = "";
+      i += 2;
+      while(i < lines.length && lines[i].indexOf("|") > -1 && lines[i].trim()){
+        const cells = tableCells(lines[i]);
+        body += "<tr>" + head.map((_, c) => "<td>" + inlineMd(cells[c] || "") + "</td>").join("") + "</tr>";
+        i++;
+      }
+      i--;
+      html += '<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
+        head.map(c => "<th>" + inlineMd(c) + "</th>").join("") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+      continue;
+    }
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if(h){ closeList(); const lvl = Math.min(h[1].length + 2, 6); html += "<h" + lvl + ">" + inlineMd(h[2]) + "</h" + lvl + ">"; continue; }
+    if(/^(-{3,}|\*{3,})$/.test(line.trim())){ closeList(); html += "<hr>"; continue; }
+    const ul = line.match(/^\s*[-*•]\s+(.*)$/);
+    if(ul){ if(list !== "ul"){ closeList(); html += "<ul>"; list = "ul"; } html += "<li>" + inlineMd(ul[1]) + "</li>"; continue; }
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if(ol){ if(list !== "ol"){ closeList(); html += "<ol>"; list = "ol"; } html += "<li>" + inlineMd(ol[1]) + "</li>"; continue; }
+    const q = line.match(/^\s*>\s?(.*)$/);
+    if(q){ closeList(); html += "<blockquote>" + inlineMd(q[1]) + "</blockquote>"; continue; }
+    closeList();
+    html += "<p>" + inlineMd(line) + "</p>";
+  }
+  closeList();
+  return html;
 }
 
 function codeBlockHtml(lang, code, tool){
@@ -351,7 +398,7 @@ function bodyHtml(text, tool){
       }
       html += codeBlockHtml(lang, code, asTool);
     }else if(parts[i].trim()){
-      html += '<span class="message-text">' + inlineMd(parts[i].replace(/^\n+|\n+$/g, "")) + "</span>";
+      html += '<div class="message-text">' + mdText(parts[i].replace(/^\n+|\n+$/g, "")) + "</div>";
     }
   }
   if(tool && tool.type === "code" && !used) html += codeBlockHtml("js", tool.code || "", tool);
