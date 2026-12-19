@@ -85,6 +85,7 @@ function score(q, entry){
  if(!qs.length || !ts.length) return 0;
  const shared = qs.filter(w => ts.indexOf(w) !== -1);
  if(shared.length < 2) return 0;
+ if(shared.length !== qs.length) return 0; /* كل كلمات السؤال المميزة لازم تكون في نفس الموضوع */
  const union = new Set([...qs, ...ts]).size;
  return shared.length / union;
 }
