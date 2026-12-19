@@ -454,6 +454,19 @@ async function runTool(call){
 }
 
 /* ================= الإرسال ================= */
+const CODE_RE = /كود|برمج|برمجة|دالة|فانكشن|function|javascript|java\b|python|c\+\+|html|css|api|خطأ|ايرور|error|bug|قاعدة بيانات|database|react|sql|سكربت|script|تست|test/i;
+const TEACH_RE = /اشرح|شرح|يعني إيه|معنى|درس|أفهم|افهم|مفهوم|ذاكر|امتحان|مثال محلول|ازاي بيشتغل|إزاي بيشتغل|اتعلم|تعلم|بتشتغل إزاي/i;
+
+function guessSpeakers(text, ids){
+  const t = String(text || "");
+  const out = [];
+  if(CODE_RE.test(t) && ids.indexOf("leo") >= 0) out.push("leo");
+  if(TEACH_RE.test(t) && ids.indexOf("iris") >= 0) out.push("iris");
+  if(!out.length && ids.indexOf("max") >= 0) out.push("max");
+  if(!out.length) out.push(ids[0]);
+  return out.slice(0, 2);
+}
+
 async function chooseSpeakers(text){
   const ids = enabledPersonas().map(p => p.id);
   if(!ids.length) return [];
@@ -464,15 +477,16 @@ async function chooseSpeakers(text){
   }
   const ep = personaEndpoint();
   const tail = msgs.slice(-6).map(m => (m.role === "user" ? "المستخدم" : (m.name || "شخصية")) + ": " + String(m.text || "").slice(0, 400)).join("\n");
+  let picked = [];
   try{
     const out = await ask(ep.provider, ep.key, [
       { role: "system", content: COORDINATOR_PROMPT },
       { role: "user", content: "آخر كلام في الغرفة:\n" + (tail || "(لسه فاضية)") + "\n\nالرسالة الجديدة: " + text }
-    ], null, { base: ep.base, model: ep.model, temperature: 0, maxTokens: 80 });
-    return parseCoordinator(out.text, ids);
-  }catch(e){
-    return [ids.indexOf("max") >= 0 ? "max" : ids[0]];
-  }
+    ], null, { base: ep.base, model: ep.model, temperature: 0, maxTokens: 700 });
+    if(String(out.text || "").trim()) picked = parseCoordinator(out.text, ids);
+  }catch(e){ picked = []; }
+  if(!picked.length) picked = guessSpeakers(text, ids);
+  return picked;
 }
 
 async function send(){
@@ -513,11 +527,12 @@ async function send(){
         out = await ask(ep.provider, ep.key, apiMsgs, t => { draft.text = t; updateDraft(draft); },
           { base: ep.base, model: ep.model, temperature: 0.5 });
       }catch(e){
-        draft.text = "⚠️ " + (e && e.message ? e.message : "حصل خطأ.");
+        const why = (e && e.message) ? e.message : "حصل خطأ.";
+        draft.text = "⚠️ " + why;
         updateDraft(draft);
+        toast(why);
         status("");
-        await new Promise(r => setTimeout(r, 1400));
-        drafts = drafts.filter(d => d !== draft);
+        await new Promise(r => setTimeout(r, 600));
         render();
         continue;
       }
