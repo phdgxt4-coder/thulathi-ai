@@ -332,6 +332,7 @@ function isSmallTalk(q){
  return false;
 }
 
+const NF = (t) => /^\s*(مفيش في نتائج البحث|مش لاقي معلومة مؤكدة|مش لاقي معلومة)/.test(String(t || ''));
 const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
 
 /* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
@@ -525,7 +526,7 @@ export default async function handler(req, res){
  const helperMode = String(voice).toLowerCase() === 'helper';
  const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0');
  const hit = CACHE.get(ck);
- if(hit && Date.now() - hit.at < CACHE_TTL && String(hit.payload.answer || '').trim() !== NOT_FOUND) return send(res, 200, { ...hit.payload, cached: true });
+ if(hit && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
 
  try{
  let tok = '';
@@ -589,7 +590,7 @@ export default async function handler(req, res){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
- if(String(payload.answer || '').trim() !== NOT_FOUND) CACHE.set(ck, { at: Date.now(), payload });
+ if(!NF(payload.answer)) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
