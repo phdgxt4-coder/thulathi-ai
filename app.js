@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=43";
+} from "./logic.js?v=44";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -21,14 +21,30 @@ const esc = s => String(s == null ? "" : s)
 const arNum = n => String(n).replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
 const icon = (name, size) => iconSVG(name, size || 15);
 
-const ROLE = { max: "المساعد الشخصي", leo: "المبرمج", iris: "المعلمة" };
-const TONE = { max: "blue", leo: "cyan", iris: "violet" };
-const INITIAL = { max: "م", leo: "ل", iris: "إ" };
-const ROLE_ICON = { max: "sparkles", leo: "code", iris: "book" };
+/* الألوان والأيقونات بتتولد من بيانات الشخصية نفسها، مش من قائمة ثابتة */
+const TONE_PALETTE = ["blue", "cyan", "violet", "amber", "green", "rose"];
+function toneOf(p){
+  const list = allPersonas();
+  let i = list.findIndex(x => x.id === (p && p.id));
+  if(i < 0) i = 0;
+  return TONE_PALETTE[i % TONE_PALETTE.length];
+}
+function initialOf(p){
+  const n = String((p && p.name) || "").trim();
+  return n ? n.charAt(0) : "؟";
+}
+function iconOf(p){
+  const s = String((p && p.specialty) || "") + " " + String((p && p.name) || "");
+  if(/برمج|كود|مطور|تقني/.test(s)) return "code";
+  if(/مدرس|معلم|شرح|تعليم|دراس/.test(s)) return "book";
+  if(/باحث|بحث|مصادر|أخبار|اخبار/.test(s)) return "globe";
+  return "sparkles";
+}
 
 function avatar(id, small){
-  const t = TONE[id] || "blue";
-  return '<span class="avatar avatar-' + t + (small ? " avatar-small" : "") + '">' + (INITIAL[id] || "؟") + "</span>";
+  const p = personaById(id) || { id };
+  const t = toneOf(p);
+  return '<span class="avatar avatar-' + t + (small ? " avatar-small" : "") + '">' + esc(initialOf(p)) + "</span>";
 }
 
 let toastTimer = null;
@@ -44,11 +60,27 @@ function toast(msg){
 const CODE_RE = /(كود|برمج|بايثون|جافاسكريبت|جافا|خطأ|bug|code|javascript|typescript|دالة|موقع)/i;
 const LEARN_RE = /(علّمني|علمني|اشرح|شرح|تعلم|درس|خطوة|ما معنى|ما هو|ليه|كيف يعمل|explain|learn)/i;
 
+const ROUTE_RULES = [
+  { test: /كود|برمج|برنامج|دالة|فانكشن|خطأ|ايرور|debug|bug|api|قاعدة بيانات|سيرفر|جافا|javascript|python|react|html|css|sql|سكربت|تطبيق|موقع/i,
+    want: /برمج|كود|مطور|تقني/ },
+  { test: /اشرح|شرح|ادرس|أدرس|درس|مذاكرة|امتحان|اختبار|مفهوم|معنى|قاعدة|قواعد|رياض|فيزياء|كيميا|احياء|أحياء|انجليزي|عربي|تاريخ|جغرافيا/i,
+    want: /مدرس|معلم|شرح|تعليم|دراس/ },
+  { test: /ابحث|بحث|دور|اخبار|أخبار|مصادر|مصدر|احدث|أحدث|آخر|اليوم|سعر|أسعار|من هو|مين هو|ايه اللي حصل|متى/i,
+    want: /باحث|بحث|مصادر|أخبار|اخبار/ }
+];
 function choosePersona(text, preferred, enabledIds){
-  if(!enabledIds.length) return null;
-  if(preferred && preferred !== "auto" && enabledIds.indexOf(preferred) >= 0) return preferred;
-  const suggested = CODE_RE.test(text) ? "leo" : (LEARN_RE.test(text) ? "iris" : "max");
-  return enabledIds.indexOf(suggested) >= 0 ? suggested : enabledIds[0];
+  const pool = (enabledIds && enabledIds.length ? enabledIds : [])
+    .map(id => personaById(id)).filter(Boolean);
+  if(!pool.length) return null;
+  if(preferred && preferred !== "auto" && pool.some(p => p.id === preferred)) return preferred;
+  const t = String(text || "");
+  for(const rule of ROUTE_RULES){
+    if(!rule.test.test(t)) continue;
+    const hit = pool.find(p => rule.want.test(String(p.specialty || "") + " " + String(p.name || "")));
+    if(hit) return hit.id;
+  }
+  const assistant = pool.find(p => /مساعد|شخصي/.test(String(p.specialty || "")));
+  return (assistant || pool[0]).id;
 }
 
 /* ================= Firebase ================= */
@@ -253,7 +285,7 @@ function renderTeam(){
   const list = allPersonas();
   $("teamList").innerHTML = list.map(p =>
     '<button class="team-person" data-pick="' + p.id + '">' + avatar(p.id, true) +
-      '<span class="team-name">' + esc(p.name) + "<small>" + esc(p.specialty || ROLE[p.id] || "") + "</small></span>" +
+      '<span class="team-name">' + esc(p.name) + "<small>" + esc(p.specialty || "") + "</small></span>" +
       '<span class="presence ' + (p.enabled === false ? "offline" : "online") + '"></span></button>'
   ).join("");
   $("teamList").querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
@@ -263,11 +295,11 @@ function renderTeam(){
   }));
 
   $("personaCards").innerHTML = list.map(p => {
-    const tone = TONE[p.id] || "blue";
+    const tone = toneOf(p);
     return '<button class="persona-card persona-' + tone + (p.enabled === false ? " persona-muted" : "") +
       (target === p.id ? " persona-selected" : "") + '" data-pick="' + p.id + '">' + avatar(p.id) +
       '<span class="persona-card-copy"><b>' + esc(p.name) + ' <i class="presence ' + (p.enabled === false ? "offline" : "online") + '"></i></b>' +
-      "<small>" + esc(p.specialty || ROLE[p.id] || "") + "</small></span>" +
+      "<small>" + esc(p.specialty || "") + "</small></span>" +
       '<span class="persona-select-mark">' + (target === p.id ? icon("check", 13) : icon("chevron-left", 14)) + "</span></button>";
   }).join("");
   $("personaCards").querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
@@ -281,7 +313,7 @@ function renderTeam(){
 
   $("miniRoster").innerHTML = list.map(p =>
     '<div class="mini-person">' + avatar(p.id, true) + "<div><b>" + esc(p.name) + "</b><small>" +
-      esc(p.specialty || ROLE[p.id] || "") + "</small></div><span class=\"presence " + (p.enabled === false ? "offline" : "online") + '"></span></div>'
+      esc(p.specialty || "") + "</small></div><span class=\"presence " + (p.enabled === false ? "offline" : "online") + '"></span></div>'
   ).join("");
 
   $("memTags").innerHTML = notes.slice(0, 3).map(n => "<span>" + esc(n.category || tagOf(n.text)) + "</span>").join("") ||
@@ -382,6 +414,16 @@ function codeBlockHtml(lang, code, tool){
   return '<div class="code-wrap">' + head + '<pre class="code-block"><code>' + esc(code) + "</code></pre>" + out + "</div>";
 }
 
+function stripSpeaker(text, name){
+  let t = String(text || "").replace(/^\s+/, "");
+  const names = allPersonas().map(x => String(x.name || "")).filter(Boolean).concat(["ماكس", "ليو", "إيريس", "نور"]);
+  for(const n of names){
+    const re = new RegExp("^" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[:：]\\s*");
+    if(re.test(t)) return t.replace(re, "");
+  }
+  return t;
+}
+
 function normCode(s){
   return String(s || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean).join("\n");
 }
@@ -429,14 +471,14 @@ function chatRow(m, isDraft){
   }
   const p = personaById(m.persona);
   const id = m.persona;
-  const tone = TONE[id] || "blue";
+  const tone = toneOf(p);
   const name = m.name || p.name || id;
   const body = isDraft && !m.text
     ? '<div class="typing-bubble"><span></span><span></span><span></span></div>'
     : bodyHtml(m.text, m.tool);
   return '<div class="chat-row assistant-row">' + avatar(id, true) +
     '<div class="assistant-message-content"><div class="assistant-message-head"><b>' + esc(name) + "</b>" +
-      '<span class="role-label role-' + tone + '">' + icon(ROLE_ICON[id] || "sparkles", 11) + " " + esc(p.specialty || ROLE[id] || "") + "</span>" +
+      '<span class="role-label role-' + tone + '">' + icon(iconOf(p), 11) + " " + esc(p.specialty || "") + "</span>" +
       (m.routed ? '<span class="routed-label">' + icon("wand", 11) + " اختاره المنسّق</span>" : "") +
     '</div><div class="assistant-message-bubble">' + body + "</div>" +
     '<div class="message-meta">' + timeOf(m.ts) + ' <span>·</span> <button class="meta-star" type="button">' + icon("star", 12) + " مفيد</button></div></div></div>";
@@ -556,12 +598,15 @@ async function answer(personaId, text, history, userMsgId){
 
   const toolsOn = p.allowSearch === true || p.allowCode === true;
   const mem = p.allowMemory === false ? "" : memoryBlock(notes, 12, 1200);
-  const sys = personaSystemPrompt(p, enabledPersonas()) + mem + (toolsOn ? TOOL_HELP : "");
+  const voiceRule = (target && target !== "auto")
+    ? "\n\nالمستخدم اختارك انت بالاسم (" + p.name + "). رد انت بنفسك وبأسلوبك وتخصصك، وماتسندش السؤال لشخصية تانية، وماتكتبش رد بدل حد غيرك."
+    : "\n\nرد انت بس. ماتبدأش ردك باسمك ولا باسم أي شخصية تانية، وماتكتبش رد بدل حد غيرك.";
+  const sys = personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + (toolsOn ? TOOL_HELP : "");
   const apiMsgs = buildMessages(sys, history, { group: true, selfId: personaId, window: 24 });
 
   let out;
   try{
-    out = await ask(ROUTER, "zynex", apiMsgs, t => { draft.text = t; updateDraft(draft); },
+    out = await ask(ROUTER, "zynex", apiMsgs, t => { draft.text = stripSpeaker(t, p.name); updateDraft(draft); },
       { base: ROUTER.base, model: "", temperature: 0.5 });
   }catch(e){
     draft.text = "⚠️ " + ((e && e.message) || "حصل خطأ.");
@@ -591,14 +636,14 @@ async function answer(personaId, text, history, userMsgId){
       { role: "assistant", content: out.text || "" },
       { role: "user", content: toolResultText(toolInfo) }
     ]);
-    out = await ask(ROUTER, "zynex", follow, t => { draft.text = t; updateDraft(draft); },
+    out = await ask(ROUTER, "zynex", follow, t => { draft.text = stripSpeaker(t, p.name); updateDraft(draft); },
       { base: ROUTER.base, model: "", temperature: 0.4 });
   }
 
   const parsed = extractNote(out.text || "");
   const loose = looseNotes(parsed.text || "");
   const collected = parsed.notes.concat(loose.notes);
-  let finalText = loose.text || "(مردتش بحاجة)";
+  let finalText = stripSpeaker(loose.text || "", p.name) || "(مردتش بحاجة)";
   if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند طول.)";
 
   const seen = {};
@@ -701,7 +746,7 @@ function renderAdmin(){
   if(!list.some(p => p.id === adminSel)) adminSel = list[0] ? list[0].id : "max";
   $("enabledCount").textContent = arNum(list.filter(p => p.enabled !== false).length) + " مفعّلة";
   box.innerHTML = list.map(p => {
-    const tone = TONE[p.id] || "blue";
+    const tone = toneOf(p);
     return '<article class="admin-persona-card' + (p.enabled === false ? " admin-persona-disabled" : "") + '" data-card="' + p.id + '">' +
       '<div class="admin-persona-top">' + avatar(p.id) +
         '<div class="admin-persona-heading"><label>اسم الشخصية</label>' +
@@ -712,7 +757,7 @@ function renderAdmin(){
       '<textarea data-f="specialty" rows="2">' + esc(p.specialty || "") + "</textarea>" +
       '<label class="field-label">تعليمات الشخصية</label>' +
       '<textarea data-f="systemPrompt" rows="3">' + esc(p.systemPrompt || "") + "</textarea>" +
-      '<div class="admin-card-footer"><span class="admin-persona-dot dot-' + tone + '"></span>' + esc(p.specialty || ROLE[p.id] || "") +
+      '<div class="admin-card-footer"><span class="admin-persona-dot dot-' + tone + '"></span>' + esc(p.specialty || "") +
       '<span class="admin-config-status">' + (p.enabled === false ? "متوقفة" : "نشطة") + "</span></div></article>";
   }).join("");
 

@@ -57,3 +57,13 @@
 .md-table th,.md-table td{border:1px solid rgba(255,255,255,.09);padding:5px 6px;text-align:right;vertical-align:top;line-height:1.7}
 .md-table th{background:rgba(255,255,255,.045);color:#e2e4ef;font-weight:600;white-space:nowrap}
 .md-table td{color:#c1c4d3}
+/* ===== ZYNEX: ألوان إضافية للشخصيات الجديدة ===== */
+.avatar-amber{color:#ffe0a6;background:linear-gradient(140deg,rgba(238,174,73,.24),rgba(148,100,33,.16));border-color:rgba(243,193,116,.22)}
+.avatar-green{color:#b5f0d2;background:linear-gradient(140deg,rgba(70,196,148,.22),rgba(38,118,92,.18));border-color:rgba(112,214,175,.2)}
+.avatar-rose{color:#ffc7d6;background:linear-gradient(140deg,rgba(236,110,150,.22),rgba(150,60,95,.16));border-color:rgba(240,150,180,.2)}
+.role-amber{color:#f3cf98;background:rgba(224,167,80,.11)}
+.role-green{color:#a6e6c9;background:rgba(78,196,152,.1)}
+.role-rose{color:#f3b4c7;background:rgba(226,110,148,.11)}
+.dot-amber{background:#eeb45f}
+.dot-green{background:#5fcb9f}
+.dot-rose{background:#ee8fa9}
