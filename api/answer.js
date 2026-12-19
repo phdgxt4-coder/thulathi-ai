@@ -6,6 +6,8 @@ const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
 const TAVILY_KEY = process.env.TAVILY_KEY || '';
+const GOOGLE_KEY = process.env.GOOGLE_SEARCH_API_KEY || '';
+const GOOGLE_CX = process.env.GOOGLE_SEARCH_CX || '';
 
 const CACHE = new Map();               // question -> {at, payload}
 const CACHE_TTL = 30 * 60 * 1000;
@@ -203,32 +205,71 @@ async function searchSearx(q){
   return null;
 }
 
+async function searchGoogle(q){
+  if(!GOOGLE_KEY || !GOOGLE_CX) return { skipped:true, results:null };
+  try{
+    const u = 'https://www.googleapis.com/customsearch/v1?key=' + encodeURIComponent(GOOGLE_KEY) + '&cx=' + encodeURIComponent(GOOGLE_CX) + '&num=5&hl=ar&q=' + encodeURIComponent(q);
+    const r = await fetch(u);
+    if(!r.ok){
+      const t = await r.text().catch(()=> '');
+      return { skipped:true, quota:/quota|rateLimit|dailyLimit|429|403/i.test(r.status + ' ' + t), results:null };
+    }
+    const j = await r.json().catch(()=>null);
+    const items = (j && j.items) || [];
+    if(!items.length) return { skipped:false, results:null };
+    return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
+  }catch(e){ return { skipped:true, results:null }; }
+}
+
 async function searchWeb(q){
   const chain = [];
+  // 1) Google Programmable Search: best coverage, 100 queries/day free
+  const g = await searchGoogle(q);
+  if(g.results && g.results.length) return { provider:'google', results:g.results, chain };
+  chain.push(g.quota ? 'google-quota' : 'google');
+  // 2) Tavily: strong answers, 1,000 credits/month, keep it for what Google cannot do
   if(TAVILY_KEY){
     const t = await searchTavily(q);
-    if(t && t.length) return { provider:'tavily', results: t };
+    if(t && t.length) return { provider:'tavily', results:t, chain };
     chain.push('tavily');
-  }
+  } else chain.push('tavily-no-key');
+  // 3) Wikipedia: always available, no quota
+  const wk = await searchWikipedia(q);
+  if(wk && wk.length) return { provider:'wikipedia', results:wk, chain };
+  chain.push('wikipedia');
+  // 4) keyless long shots (blocked from datacenter IPs in practice)
   const d = await searchDuckDuckGo(q);
-  if(d && d.length) return { provider:'duckduckgo', results: d };
+  if(d && d.length) return { provider:'duckduckgo', results:d, chain };
   chain.push('ddg-html');
   const da = await searchDDGApi(q);
-  if(da && da.length) return { provider:'duckduckgo-api', results: da };
+  if(da && da.length) return { provider:'duckduckgo-api', results:da, chain };
   chain.push('ddg-api');
   const mj = await searchMojeek(q);
-  if(mj && mj.length) return { provider:'mojeek', results: mj };
+  if(mj && mj.length) return { provider:'mojeek', results:mj, chain };
   chain.push('mojeek');
   const bing = await searchBing(q);
-  if(bing && bing.length) return { provider:'bing', results: bing };
+  if(bing && bing.length) return { provider:'bing', results:bing, chain };
   chain.push('bing');
   const sx = await searchSearx(q);
-  if(sx && sx.length) return { provider:'searxng', results: sx };
+  if(sx && sx.length) return { provider:'searxng', results:sx, chain };
   chain.push('searxng');
-  const wk = await searchWikipedia(q);
-  if(wk && wk.length) return { provider:'wikipedia', results: wk };
-  chain.push('wikipedia');
   return { provider:'none', results: [], tried: chain };
+}
+
+/* عدّاد استهلاك لكل مزوّد في اليوم، محفوظ في Firestore */
+async function bumpStat(tok, provider){
+  if(!tok || !provider || provider === 'none') return;
+  const day = new Date().toISOString().slice(0,10);
+  const path = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/searchStats/${day}`;
+  try{
+    const r = await fetch(path, { headers:{ Authorization:'Bearer '+tok } });
+    let fields = {};
+    if(r.ok){ const j = await r.json(); fields = j.fields || {}; }
+    const cur = Number((fields[provider] && fields[provider].integerValue) || 0) + 1;
+    fields[provider] = { integerValue: String(cur) };
+    fields.updatedAt = { stringValue: new Date().toISOString() };
+    await fetch(path, { method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields }) });
+  }catch(e){}
 }
 
 async function askModel(messages){
@@ -299,6 +340,7 @@ export default async function handler(req, res){
 
     // live web search, then one model pass over the results
     const web = await searchWeb(question);
+    await bumpStat(tok, web.provider);
     const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
     const messages = [
       { role:'system', content: 'أنت ZYNEX. جاوب من نتائج البحث دي بس، باختصار وبالعربي، واذكر أرقام المصادر [1] [2] جوه الإجابة. لو النتائج مش كفاية قول إنك مش لاقي معلومة مؤكدة.' },
@@ -311,7 +353,7 @@ export default async function handler(req, res){
     if(web.results.length && durable(question) && !(best && bestScore >= 0.45)){
       learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
     }
-    const payload = { source:'web', provider: web.provider, answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
+    const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
     CACHE.set(ck, { at: Date.now(), payload });
     if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
     return send(res, 200, payload);
