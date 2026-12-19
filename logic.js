@@ -174,6 +174,12 @@ export function personaSystemPrompt(persona, others){
  if(persona.constraints && String(persona.constraints).trim()){
  lines.push("", "قيود: " + String(persona.constraints).trim());
  }
+ /* المهارات بتيجي من مستند الشخصية في Firestore، مش من الكود */
+ const skills = Array.isArray(persona.skills) ? persona.skills.filter(x => String(x || "").trim()) : [];
+ if(skills.length){
+ lines.push("", "مهاراتك المعتمدة، اتبعها حرفيًا في كل رد:");
+ skills.forEach((sk, i) => lines.push((i + 1) + ") " + String(sk).trim()));
+ }
  return lines.join("\n");
 }
 
@@ -458,4 +464,5 @@ export function toolResultText(tool){
  }
  return "";
 }
+
 
