@@ -293,6 +293,22 @@ async function bumpSerperCredits(tok){
  }catch(e){}
 }
 
+const SKILL_CACHE = new Map();
+async function personaSkills(tok, personaId){
+ const id = String(personaId || 'max').trim() || 'max';
+ if(SKILL_CACHE.has(id)) return SKILL_CACHE.get(id);
+ if(!tok) return [];
+ try{
+  const r = await fetch(FS_BASE() + '/personas/' + encodeURIComponent(id), { headers:{ Authorization:'Bearer ' + tok } });
+  if(!r.ok) return [];
+  const j = await r.json().catch(()=>null);
+  const arr = (j && j.fields && j.fields.skills && j.fields.skills.arrayValue && j.fields.skills.arrayValue.values) || [];
+  const list = arr.map(v => String((v && v.stringValue) || '')).filter(Boolean);
+  SKILL_CACHE.set(id, list);
+  return list;
+ }catch(e){ return []; }
+}
+
 const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
 
 /* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
@@ -486,11 +502,13 @@ export default async function handler(req, res){
   + '\n- لو السؤال عن إصدار أو رقم أو سعر: اكتب الرقم نفسه صريح ومعاه تاريخه لو موجود.'
   + '\n- لو السؤال مقارنة: اذكر كل طرف برقمه/حالته، وبعدين سطر «الفرق» يقول إيه اللي مختلف بالظبط.'
   + '\n- لو المعلومة مش موجودة في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده. ومتخمّنش.';
+ const skills = await personaSkills(tok, persona || 'ages');
+ const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
- const messages = [ { role:'system', content: SYS }, { role:'user', content: userMsg } ];
+ const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  let answer = cleanAnswer(await askModel(messages));
  if(isProcessOnly(answer)){
-  const strict = [ { role:'system', content: SYS + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
+  const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer(await askModel(strict));
  }
  if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = NOT_FOUND;
