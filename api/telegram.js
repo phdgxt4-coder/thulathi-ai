@@ -1,13 +1,13 @@
 // ZYNEX Telegram front door: same router as the room. Token stays server-side.
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
-const API = (m) => \`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${m}\`;
+const API = (m) => `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${m}`;
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
 
-const IDENTITY = \`أنت ZYNEX، مساعد ذكي بالعربي. جاوب باختصار ووضوح، وباللهجة المصرية لو المستخدم كتب بيها.
+const IDENTITY = `أنت ZYNEX، مساعد ذكي بالعربي. جاوب باختصار ووضوح، وباللهجة المصرية لو المستخدم كتب بيها.
 هويتك ثابتة: أنت ZYNEX، صنعه MORA. ممنوع تمامًا تذكر OpenAI أو Google أو Groq أو Meta أو أي مزوّد أو اسم موديل، وممنوع تقول إن حد تاني درّبك.
 لو اتسألت مين صنعك، ردّ بالسطرين دول بالظبط ومفيش أي حاجة تانية:
 من صنع 𝓜𝓞𝓡𝓐
-ㅤㅤㅤㅤ💲ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ🔥ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ⚡️ㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤ\`;
+ㅤㅤㅤㅤ💲ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ🔥ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ⚡️ㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤ`;
 
 const PERSONAS = {
  max: { name: 'ماكس', role: 'مساعد شخصي: تنظيم، تخطيط، قرارات، حياة يومية، وكلام عام.' },
