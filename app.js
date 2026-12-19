@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=65";
-import * as APK from "./apk.js?v=67";
+import * as APK from "./apk.js?v=70";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -605,6 +605,7 @@ const FILE_STATE = {
   uploading: "بيرفع…",
   opening: "بيفك الملف…",
   ready: "مفكوك",
+  building: "بيتبني…",
   built: "النسخة جاهزة",
   error: "وقف",
   failed: "وقف",
@@ -622,7 +623,7 @@ const STAGE_BADGE = { build: "البناء وقف", sign: "التوقيع وقف
 function fileRow(m){
   const f = m.file || {};
   const st = f.state || "uploading";
-  const active = st === "uploading" || st === "opening";
+  const active = st === "uploading" || st === "opening" || st === "building";
   const pct = Math.max(0, Math.min(100, Number(f.pct) || 0));
   const label = ((st === "error" || st === "failed") && f.stage && STAGE_BADGE[f.stage])
     ? STAGE_BADGE[f.stage]
@@ -1277,15 +1278,20 @@ async function apkSaveCard(jobId, patch){
   renderThread();
   try{ await setDoc(doc(threadCol(), row.id), { file: row.file }, { merge: true }); }catch(e){}
 }
+document.addEventListener("apk-card", async ev => {
+  const d = ev.detail || {};
+  if(!d.job) return;
+  await apkSaveCard(d.job, { state: d.state || "building", pct: 12, stage: "", error: "" });
+});
 document.addEventListener("apk-built", async ev => {
   const d = ev.detail || {};
   console.log("[zynex] apk-built", d);
   if(d.state === "built"){
-    await apkSaveCard(d.job, { state: "built", pct: 100, bytes: d.size || 0 });
+    await apkSaveCard(d.job, { state: "built", pct: 100, bytes: d.size || 0, stage: "", error: "" });
     toast("النسخة جاهزة. اضغط نزّل النسخة.");
   }else{
-    await apkSaveCard(d.job, { state: "failed" });
-    toast("البناء وقف: " + (d.state || "مفيش رد"));
+    await apkSaveCard(d.job, { state: "failed", pct: 100, stage: d.stage || "", error: d.error || "" });
+    toast(d.stage === "sign" ? "التوقيع وقف. التفاصيل على الكارت." : "البناء وقف. التفاصيل على الكارت.");
   }
 });
 document.addEventListener("apk-error", ev => {

@@ -178,13 +178,28 @@ export async function apkWrite(path, content){
   return true;
 }
 export async function apkBuild(onStep){
-  if(!JOB) throw new Error("مفيش ملف مفتوح");
-  await putFile("jobs/" + JOB.id + "/status.json", b64utf8('{"state":"queued"}'), "build: queue " + JOB.id);
-  await dispatch("build", { job: JOB.id });
-  const st = await waitState(JOB.id, ["built", "build-error", "sign-error"], s => {
-    if(onStep) onStep(s);
-  }, 600000);
-  return st;
+  if(!JOB) return { state: "failed", stage: "build", error: "مفيش ملف مفتوح" };
+  const id = JOB.id;
+  try{
+    await putFile("jobs/" + id + "/status.json", b64utf8('{"state":"queued"}'), "build: queue " + id);
+  }catch(e){
+    return { state: "failed", stage: "build", error: "مش قادر أبدأ البناء: " + ((e && e.message) || "") };
+  }
+  try{
+    await dispatch("build", { job: id });
+  }catch(e){
+    return { state: "failed", stage: "build", error: "GitHub رفض تشغيل البناء: " + ((e && e.message) || "") };
+  }
+  const st = await waitState(id, ["built", "build-error", "sign-error"], s => { if(onStep) onStep(s); }, 900000);
+  if(!st) return { state: "failed", stage: "build", error: "البناء ماردّش خلال ١٥ دقيقة." };
+  if(st.state === "built") return st;
+  let tail = "";
+  try{ tail = String(await readRaw("jobs/" + id + "/log.txt")).slice(-700); }catch(e){}
+  return {
+    state: "failed",
+    stage: st.state === "sign-error" ? "sign" : "build",
+    error: tail || st.msg || "البناء وقف من غير رسالة."
+  };
 }
 export async function apkDownload(){
   if(!JOB) return null;
@@ -294,13 +309,14 @@ export function apkWire(){
     apkSetJob({ id: id, name: (keep && keep.name) || "app.apk", files: (keep && keep.files) || 0, state: "ready" });
     if(b){
       b.disabled = true;
+      document.dispatchEvent(new CustomEvent("apk-card", { detail: { job: id, state: "building" } }));
       try{
         const st = await apkBuild(st2 => console.log("[apk] build", st2 && st2.state));
         console.log("[apk] build done", st);
-        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: (st && st.state) || "unknown", size: (st && st.size) || 0 } }));
+        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: (st && st.state) || "failed", size: (st && st.size) || 0, stage: (st && st.stage) || "", error: (st && st.error) || "" } }));
       }catch(e){
         console.log("[apk] build threw", e && e.message);
-        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: "failed", error: (e && e.message) || "" } }));
+        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: "failed", stage: "build", error: (e && e.message) || "" } }));
       }finally{ b.disabled = false; }
       return;
     }
