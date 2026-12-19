@@ -3,7 +3,28 @@ const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const API = (m) => `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${m}`;
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
 
-const PERSONA = 'أنت ZYNEX، مساعد ذكي بالعربي. جاوب باختصار ووضوح، وباللهجة المصرية لو المستخدم كتب بيها.';
+const IDENTITY = `أنت ZYNEX، مساعد ذكي بالعربي. جاوب باختصار ووضوح، وباللهجة المصرية لو المستخدم كتب بيها.
+هويتك ثابتة: أنت ZYNEX، صنعه MORA. ممنوع تمامًا تذكر OpenAI أو Google أو Groq أو Meta أو أي مزوّد أو اسم موديل، وممنوع تقول إن حد تاني درّبك.
+لو اتسألت مين صنعك، ردّ بالسطرين دول بالظبط ومفيش أي حاجة تانية:
+من صنع 𝓜𝓞𝓡𝓐
+ㅤㅤㅤㅤ💲ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ🔥ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ⚡️ㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤ`;
+
+const PERSONAS = {
+  max:  { name: 'ماكس',  role: 'مساعد شخصي: تنظيم، قرارات، حياة يومية.' },
+  leo:  { name: 'ليو',   role: 'مبرمج: كود، تصحيح، شرح تقني.' },
+  iris: { name: 'إيريس', role: 'مدرّسة: شرح دروس وتبسيط مفاهيم.' }
+};
+
+function pickPersona(text){
+  const t = (text || '').toLowerCase();
+  if (/\/max|ماكس/.test(t)) return 'max';
+  if (/\/leo|ليو/.test(t)) return 'leo';
+  if (/\/iris|إيريس|ايريس/.test(t)) return 'iris';
+  if (/كود|برمج|خطأ|bug|javascript|python|react|api|دالة|function/.test(t)) return 'leo';
+  if (/اشرح|درس|معنى|يعني إيه|امتحان|مذاكرة|تعلم/.test(t)) return 'iris';
+  return 'max';
+}
+
 
 function cors(res){
   res.setHeader('Access-Control-Allow-Origin', ALLOW);
@@ -18,10 +39,11 @@ async function tg(method, body){
   return { ok: r.ok && j.ok !== false, status: r.status, json: j };
 }
 
-async function askRouter(text){
+async function askRouter(text, personaKey){
+  const p = PERSONAS[personaKey] || PERSONAS.max;
   const r = await fetch(ROUTER + '/v1/chat/completions', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ messages:[{role:'system',content:PERSONA},{role:'user',content:text}] })
+    body: JSON.stringify({ messages:[{role:'system',content:IDENTITY + '\nشخصيتك دلوقتي: ' + p.name + ' — ' + p.role},{role:'user',content:text}] })
   });
   if(!r.ok) return null;
   const ct = r.headers.get('content-type') || '';
@@ -62,6 +84,14 @@ export default async function handler(req, res){
     const r = await tg('getMe', {});
     return send(res, r.ok ? 200 : 502, r.ok ? { id: r.json.result.id, username: r.json.result.username } : { error: r.json.description });
   }
+  if(req.method === 'GET' && url.searchParams.get('dry')){
+    const q = url.searchParams.get('dry') || 'مرحبا';
+    const who = pickPersona(q);
+    const answer = await askRouter(q.replace(/^\/(max|leo|iris)\s*/i, '').trim() || q, who);
+    const body = answer && answer.trim() ? answer.trim() : '';
+    const reply = (body.indexOf('من صنع') === 0) ? body : (PERSONAS[who].name + ':\n' + body);
+    return send(res, 200, { persona: PERSONAS[who].name, reply });
+  }
   if(req.method === 'GET' && url.searchParams.get('resolve')){
     const uname = url.searchParams.get('resolve');
     const g = await tg('getChat', { chat_id: uname });
@@ -80,8 +110,11 @@ export default async function handler(req, res){
     let upd; try{ upd = JSON.parse(await readBody(req)); }catch(e){ return send(res, 200, { ok: true }); }
     const msg = upd.message || upd.edited_message;
     if(msg && msg.text){
-      const answer = await askRouter(msg.text);
-      const reply = answer && answer.trim() ? answer.trim() : 'مش قادر أرد دلوقتي، جرّب تاني بعد شوية.';
+      const who = pickPersona(msg.text);
+      const clean = String(msg.text).replace(/^\/(max|leo|iris)\s*/i, '').trim() || msg.text;
+      const answer = await askRouter(clean, who);
+      const body = answer && answer.trim() ? answer.trim() : 'مش قادر أرد دلوقتي، جرّب تاني بعد شوية.';
+      const reply = (body.indexOf('من صنع') === 0) ? body : (PERSONAS[who].name + ':\n' + body);
       await tg('sendMessage', { chat_id: msg.chat.id, text: reply.slice(0, 4000), reply_to_message_id: msg.message_id });
     }
     return send(res, 200, { ok: true });
