@@ -13,8 +13,8 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=60";
-import * as APK from "./apk.js?v=60";
+import * as L from "./logic.js?v=61";
+import * as APK from "./apk.js?v=61";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -604,6 +604,13 @@ const FILE_STATE = {
   unsupported: "مش مدعوم",
   pending: "مستني المفتاح"
 };
+function fileErrLine(f){
+  const st = f.stage || "";
+  if(st === "build") return "البناء وقف. الكود مش اتجمع.";
+  if(st === "sign") return "التوقيع وقف. النسخة مش اتوقعت.";
+  if(st === "open") return "الفك وقف. الملف مش اتفتح.";
+  return f.error ? String(f.error) : "الفك وقف. الملف مش اتفتح.";
+}
 function fileRow(m){
   const f = m.file || {};
   const st = f.state || "uploading";
@@ -615,7 +622,7 @@ function fileRow(m){
     ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
     : "";
   const err = (st === "error" || st === "failed")
-    ? '<span class="ferr">' + esc(f.error || "الملف مش اتفتح. جرّب تاني.") + "</span>"
+    ? '<span class="ferr">' + esc(fileErrLine(f)) + "</span>"
     : "";
   let acts = "";
   if(st === "ready" && f.job){
@@ -639,9 +646,16 @@ function markBuiltCard(){
   m.file.state = "built";
   m.file.pct = 100;
   renderThread();
-  if(m.id){
-    try{ setDoc(doc(threadCol(), m.id), { file: m.file }, { merge: true }); }catch(e){}
-  }
+}
+function markCardFailed(stage){
+  const j = APK.apkJob();
+  const job = j && j.id;
+  if(!job) return;
+  const m = msgs.slice().reverse().find(x => x.file && x.file.job === job);
+  if(!m) return;
+  m.file.state = "error";
+  m.file.stage = stage;
+  renderThread();
 }
 
 function chatRow(m, isDraft){
@@ -1251,10 +1265,11 @@ document.addEventListener("click", async ev => {
     b.disabled = true;
     toast("بيبني ويوقّع…");
     try{
-      const st = await APK.apkBuild(s => { if(s && s.state) toast("البناء: " + s.state); });
+      const st = await APK.apkBuild(s => { if(s && s.state === "queued") toast("بيبني ويوقّع…"); });
       if(st && st.state === "built"){ markBuiltCard(); toast("النسخة جاهزة. اضغط نزّل النسخة."); }
-      else toast("البناء وقف: " + ((st && st.state) || "مفيش رد"));
-    }catch(e){ toast("البناء فشل."); }
+      else if(st && st.state === "sign-error"){ markCardFailed("sign"); toast("التوقيع وقف. النسخة مش اتوقعت."); }
+      else { markCardFailed("build"); toast("البناء وقف. الكود مش اتجمع."); }
+    }catch(e){ markCardFailed("build"); toast("البناء فشل."); }
     finally{ b.disabled = false; }
     return;
   }
