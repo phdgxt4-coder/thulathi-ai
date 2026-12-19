@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=52";
+import * as L from "./logic.js?v=53";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -561,7 +561,7 @@ $("thread").addEventListener("click", async ev => {
 /* ===================== الرسم: الرسائل ===================== */
 function stripSources(text){
   const t = String(text || "");
-  const re = /(^|\n)[ \t]*(?:المصادر|مصادر|المراجع|sources)[ \t]*[:：]?[ \t]*\n/gi;
+  const re = /(^|\n)[ \t*#_>\-]*(?:المصادر|مصادر|المراجع|sources)[ \t*:：_]*\n/gi;
   let m, last = null;
   while((m = re.exec(t)) !== null){ last = m; }
   if(!last) return t;
