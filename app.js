@@ -13,8 +13,8 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=59";
-import * as APK from "./apk.js?v=59";
+import * as L from "./logic.js?v=60";
+import * as APK from "./apk.js?v=60";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -457,7 +457,9 @@ function sourcesHtml(tool){
     "</div></div>";
 }
 
+const MARKER_LINE = /(^|\n)[ \t]*\[\[[^\]\n]{1,140}\]\][ \t]*(?=\n|$)/g;
 function bodyHtml(text, tool){
+  text = String(text || "").replace(MARKER_LINE, "$1");
   const parts = String(text || "").split(/```/);
   const segs = [];
   for(let i = 0; i < parts.length; i++){
