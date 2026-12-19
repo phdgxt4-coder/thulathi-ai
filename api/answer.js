@@ -76,13 +76,17 @@ async function writeStore(tok, entry){
  return r.ok ? id : null;
 }
 
+const STOP = new Set(['من','هو','هي','في','على','عن','ايه','إيه','ما','ماذا','التي','الذي','مين','كيف','ازاي','إزاي','ليه','امتى','متى','احدث','أحدث','اخر','آخر','اصدار','إصدار','نسخة','نسخه','سعر','أسعار','اسعار','بكام','النهارده','دلوقتي','يعني','بين','مع','ولا','او','أو','كل','ده','دي']);
+function toks(t){ return norm(t).split(' ').filter(w => w.length > 2 && !STOP.has(w)); }
+
+/* تشابه الموضوع بس: الكلمة المميزة لازم تتطابق، مش أي كلمة عامة في الإجابة */
 function score(q, entry){
- const qs = norm(q).split(' ').filter(w => w.length > 2);
- if(!qs.length) return 0;
- const hay = norm((entry.topic||'') + ' ' + (entry.searchText||'') + ' ' + (entry.answer||''));
- let hits = 0;
- for(const w of qs) if(hay.indexOf(w) !== -1) hits++;
- return hits / qs.length;
+ const qs = toks(q), ts = toks(entry.topic || '');
+ if(!qs.length || !ts.length) return 0;
+ const shared = qs.filter(w => ts.indexOf(w) !== -1);
+ if(shared.length < 2) return 0;
+ const union = new Set([...qs, ...ts]).size;
+ return shared.length / union;
 }
 
 /* ---------- search: Tavily when a key exists, keyless DuckDuckGo otherwise ---------- */
@@ -512,7 +516,7 @@ export default async function handler(req, res){
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
- if(!helperMode && best && bestScore >= 0.6 && String(best.answer || '').trim() !== NOT_FOUND){
+ if(!helperMode && best && bestScore >= 0.45 && String(best.answer || '').trim() !== NOT_FOUND){
  const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:cleanAnswer(best.answer), sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
@@ -547,7 +551,7 @@ export default async function handler(req, res){
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(storeFlag && tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
+ if(storeFlag && tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
