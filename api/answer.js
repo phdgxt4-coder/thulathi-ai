@@ -318,6 +318,19 @@ async function personaSkills(tok, personaId){
  }catch(e){ return []; }
 }
 
+const GREETING = /^(\s*)(ازيك|إزيك|ازيك يا|إزيك يا|اهلا|أهلا|أهلاً|هاي|هالو|هالو|hi|hello|hey|صباح الخير|صباح النور|مساء الخير|مساء النور|شكرا|شكراً|متشكر|تسلم|تسلمي|تمام|ماشي|اوك|أوك|ok|okay|مع السلامة|باي|سلام|السلام عليكم|اخبارك|أخبارك|إيه الأخبار|ايه الاخبار|عامل ايه|عاملة ايه|إيه الأخبار يا)/i;
+const QUESTIONISH = /(\?|؟|ايه|إيه|ازاي|إزاي|ليه|امتى|متى|فين|كام|مين|هل|يعني|اشرح|قولي|اعملي|اكتبلي|ساعدني|عايز|محتاج|ابحث|دور)/i;
+function isSmallTalk(q){
+ const t = String(q || '').trim();
+ if(!t) return true;
+ if(t.length > 60) return false;
+ const m = t.match(GREETING);
+ if(!m) return false;
+ const rest = t.slice(m[0].length).replace(/[\s،,.!؟?ـ]+/g, '');
+ if(rest.length < 12 && !QUESTIONISH.test(rest)) return true;
+ return false;
+}
+
 const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
 
 /* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
@@ -454,6 +467,7 @@ export default async function handler(req, res){
  let persona = url.searchParams.get('persona') || '';
  let storeFlag = url.searchParams.get('store') !== 'false';
  let voice = url.searchParams.get('voice') || '';
+ let contextLine = url.searchParams.get('context') || '';
  if(req.method === 'POST'){
  let b = '';
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
@@ -463,6 +477,7 @@ export default async function handler(req, res){
   persona = p.persona || persona;
   if(p.store === false || p.store === 'false') storeFlag = false;
   if(p.voice) voice = String(p.voice);
+  if(p.context) contextLine = String(p.context);
  }catch(e){}
  }
  if(url.searchParams.get('search')){
@@ -526,13 +541,19 @@ export default async function handler(req, res){
  }
 
  // live web search (model-written query first), then one model pass over the results
- const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
- const web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
- if(tok) await step(bumpStat(tok, web.provider), 1200);
+ const smallTalk = isSmallTalk(question);
+ let web = { provider: 'none', results: [] };
+ if(!smallTalk){
+  const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
+  web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
+  if(tok) await step(bumpStat(tok, web.provider), 1200);
+ }
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const helper = helperMode;
  const skills = helper ? [] : await personaSkills(tok, persona || 'ages');
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
+ const ctxLine = contextLine ? ('\n- سياق التطبيق اللي انت جواه: ' + String(contextLine).slice(0, 300) + '. استخدمه لو المستخدم سأل عن التطبيق نفسه أو عن حاجة جواه.') : '';
+ const SYS_SMALLTALK = 'أنت مساعد ودود جوه تطبيق محادثة. رد على التحية أو الشكر أو الكلام العابر بشكل طبيعي وقصير جدًا (سطر أو سطرين)، واسأله تحب تساعد في إيه. ممنوع تدوّر على النت وممنوع تقول «مش لاقي معلومة» وممنوع أي كلام عن البحث.' + ctxLine;
  const SYS_HELPER = 'أنت مساعد ذكي ودود جوه تطبيق محادثة. رد بالعربي وبالمصري، طبيعي ومختصر (٤ سطور كتير عليه)، من غير أي إطار بحث ولا «أنا باحث» ولا ملخص تنفيذي ولا قايمة مصادر، إلا لو المستخدم طلب مصادر صريح. لو معاك نتائج بحث استخدمها في الكلام بشكل طبيعي من غير ما تسمّيها.'
   + '\n- متقولش إنك بتدوّر ولا تنسب لمصادر إلا لو اتطلب منك.';
  const SYS_RESEARCHER = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
@@ -542,7 +563,7 @@ export default async function handler(req, res){
   + '\n- لو السؤال عن إصدار أو رقم أو سعر: اكتب الرقم نفسه صريح ومعاه تاريخه لو موجود.'
   + '\n- لو السؤال مقارنة: اذكر كل طرف برقمه/حالته، وبعدين سطر «الفرق» يقول إيه اللي مختلف بالظبط.'
   + '\n- لو النتائج مفيهاش المعلومة: جاوب من معرفتك العامة بشكل عادي ومفيد، وقول في سطر إن ده مش من البحث. أما لو السؤال عن رقم أو سعر أو إصدار أو خبر ومفيش في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده، ومتخمّنش.';
- const SYS = helper ? SYS_HELPER : SYS_RESEARCHER;
+ const SYS = smallTalk ? SYS_SMALLTALK : (helper ? SYS_HELPER + ctxLine : SYS_RESEARCHER + ctxLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  let answer = cleanAnswer((await step(askModel(messages), 6000)) || '');
@@ -550,7 +571,8 @@ export default async function handler(req, res){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
  }
- if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
+ if(!smallTalk && (isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim()))) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
+ if(smallTalk && (!answer || isProcessOnly(answer))) answer = 'أهلاً بيك! تحب أساعدك في إيه؟';
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
