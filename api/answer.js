@@ -5,7 +5,11 @@ const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
 const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
-const TAVILY_KEY = process.env.TAVILY_KEY || '';
+const TAVILY_KEYS = (process.env.TAVILY_API_KEYS || [process.env.TAVILY_KEY, process.env.TAVILY_API_KEY, process.env.TAVILY_API_KEY_2].filter(Boolean).join(','))
+ .split(',').map(x => x.trim()).filter(Boolean);
+const TAVILY_KEY = TAVILY_KEYS[0] || '';
+const SERPER_KEY = process.env.SERPER_API_KEY || process.env.SERPER_KEY || '';
+const SERPER_CREDITS_START = Number(process.env.SERPER_CREDITS_START || 2500);
 const GOOGLE_KEY = process.env.GOOGLE_SEARCH_API_KEY || '';
 const GOOGLE_CX = process.env.GOOGLE_SEARCH_CX || '';
 
@@ -78,16 +82,21 @@ function score(q, entry){
 }
 
 /* ---------- search: Tavily when a key exists, keyless DuckDuckGo otherwise ---------- */
-async function searchTavily(q){
- const r = await fetch('https://api.tavily.com/search', {
- method:'POST', headers:{'Content-Type':'application/json'},
- body: JSON.stringify({ api_key: TAVILY_KEY, query: q, max_results: 5, search_depth: 'basic', include_answer: false })
- });
+async function searchTavilyKey(q, key){
+ if(!key) return null;
+ let r;
+ try{
+  r = await fetch('https://api.tavily.com/search', {
+   method:'POST', headers:{'Content-Type':'application/json'},
+   body: JSON.stringify({ api_key: key, query: q, max_results: 5, search_depth: 'basic', include_answer: false })
+  });
+ }catch(e){ return null; }
  if(!r.ok) return null;
  const j = await r.json().catch(()=>null);
  if(!j || !Array.isArray(j.results)) return null;
  return j.results.slice(0,5).map(x => ({ title: x.title || '', url: x.url || '', snippet: String(x.content || '').slice(0, 400) })).filter(x => x.url);
 }
+async function searchTavily(q){ return await searchTavilyKey(q, TAVILY_KEYS[0]); }
 
 function stripTags(s){
  return String(s||'').replace(/<[^>]*>/g,' ').replace(/&/g,'&').replace(/"/g,'"').replace(/'/g,"'").replace(/</g,'<').replace(/>/g,'>').replace(/\s+/g,' ').trim();
@@ -217,17 +226,17 @@ async function searchGoogle(q){
  const j = await r.json().catch(()=>null);
  const items = (j && j.items) || [];
  if(!items.length) return { skipped:false, results:null };
- return { skipped:false, results: items.slice(0,5).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
+ return { skipped:false, results: items.slice(0,8).map(x => ({ title: x.title || '', url: x.link || '', snippet: String(x.snippet || '').slice(0,300) })).filter(x => x.url) };
  }catch(e){ return { skipped:true, results:null }; }
 }
 
 async function searchSerper(q){
- const key = process.env.SERPER_KEY || '';
+ const key = SERPER_KEY;
  if(!key) return { skipped:true, results:null };
  try{
  const r = await fetch('https://google.serper.dev/search', {
  method:'POST', headers:{ 'X-API-KEY': key, 'Content-Type':'application/json' },
- body: JSON.stringify({ q, num: 5, hl: 'ar' })
+ body: JSON.stringify({ q, num: 10, hl: 'ar' })
  });
  if(!r.ok) return { skipped:true, quota: r.status === 429 || r.status === 403, results:null };
  const j = await r.json().catch(()=>null);
@@ -237,27 +246,60 @@ async function searchSerper(q){
  }catch(e){ return { skipped:true, results:null }; }
 }
 
-const SEARCH_ORDER = (process.env.SEARCH_ORDER || 'serper,tavily,wikipedia,google,ddg,ddg-api,mojeek,bing,searxng')
+const SEARCH_ORDER = (process.env.SEARCH_ORDER || 'serper,tavily,tavily2,wikipedia,google,ddg,ddg-api,mojeek,bing,searxng')
  .split(',').map(x => x.trim()).filter(Boolean);
 
 const SEARCHERS = {
- serper: { needsKey: 'SERPER_KEY', run: async (q) => { const r = await searchSerper(q); return r.results; } },
- tavily: { needsKey: 'TAVILY_KEY', run: async (q) => (TAVILY_KEY ? await searchTavily(q) : null) },
- wikipedia: { needsKey: null, run: async (q) => await searchWikipedia(q) },
- google: { needsKey: 'GOOGLE_SEARCH_API_KEY', run: async (q) => { const r = await searchGoogle(q); return r.results; } },
- ddg: { needsKey: null, run: async (q) => await searchDuckDuckGo(q) },
- 'ddg-api': { needsKey: null, run: async (q) => await searchDDGApi(q) },
- mojeek: { needsKey: null, run: async (q) => await searchMojeek(q) },
- bing: { needsKey: null, run: async (q) => await searchBing(q) },
- searxng: { needsKey: null, run: async (q) => await searchSearx(q) },
+ serper: { has: () => !!SERPER_KEY, run: async (q) => { const r = await searchSerper(q); return r.results; } },
+ tavily: { has: () => !!TAVILY_KEYS[0], run: async (q) => await searchTavilyKey(q, TAVILY_KEYS[0]) },
+ tavily2: { has: () => !!TAVILY_KEYS[1], run: async (q) => await searchTavilyKey(q, TAVILY_KEYS[1]) },
+ wikipedia: { has: () => true, run: async (q) => await searchWikipedia(q) },
+ google: { has: () => !!process.env.GOOGLE_SEARCH_API_KEY, run: async (q) => { const r = await searchGoogle(q); return r.results; } },
+ ddg: { has: () => true, run: async (q) => await searchDuckDuckGo(q) },
+ 'ddg-api': { has: () => true, run: async (q) => await searchDDGApi(q) },
+ mojeek: { has: () => true, run: async (q) => await searchMojeek(q) },
+ bing: { has: () => true, run: async (q) => await searchBing(q) },
+ searxng: { has: () => true, run: async (q) => await searchSearx(q) },
 };
+
+/* عدّاد يومي لكل مزوّد + رصيد Serper المتبقي */
+const FS_BASE = () => `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+async function bumpStat(tok, provider){
+ if(!tok || !provider || provider === 'none') return;
+ try{
+  const day = new Date().toISOString().slice(0,10);
+  await fetch(FS_BASE() + ':commit', {
+   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${PROJECT}/databases/(default)/documents/searchStats/${day}`,
+    fieldTransforms:[ { fieldPath: provider, increment:{ integerValue:'1' } } ] } } ] })
+  });
+ }catch(e){}
+ if(provider === 'serper') await bumpSerperCredits(tok);
+}
+async function bumpSerperCredits(tok){
+ try{
+  await fetch(FS_BASE() + ':commit', {
+   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${PROJECT}/databases/(default)/documents/searchStats/_totals`,
+    fieldTransforms:[ { fieldPath: 'serperUsed', increment:{ integerValue:'1' } } ] } } ] })
+  });
+  const r = await fetch(FS_BASE() + '/searchStats/_totals', { headers:{ Authorization:'Bearer ' + tok } });
+  const j = await r.json().catch(()=>null);
+  const used = Number((j && j.fields && j.fields.serperUsed && j.fields.serperUsed.integerValue) || 0);
+  await fetch(FS_BASE() + '/searchStats/_totals?updateMask.fieldPaths=creditsLeft', {
+   method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ fields:{ creditsLeft:{ integerValue:String(Math.max(0, SERPER_CREDITS_START - used)) } } })
+  });
+ }catch(e){}
+}
 
 async function searchWeb(q){
  const chain = [];
  for(const name of SEARCH_ORDER){
  const p = SEARCHERS[name];
  if(!p) { chain.push(name + ':unknown'); continue; }
- if(p.needsKey && !process.env[p.needsKey]) { chain.push(name + ':no-key'); continue; }
+ const available = p.has ? p.has() : (!p.needsKey || !!process.env[p.needsKey]);
+ if(!available) { chain.push(name + ':no-key'); continue; }
  let results = null;
  try{ results = await p.run(q); }catch(e){ results = null; }
  if(results && results.length) return { provider: name, results, chain };
@@ -299,8 +341,7 @@ function cleanAnswer(t){
   .replace(/\n{3,}/g, '\n\n')
   .trim();
 }
-
-const PROCESS_ONLY = /^(جاري|جارٍ|دعني|دعيني|سأبحث|سابحث|هبحث|أبحث|ابحث|سأقوم|ساقوم|هقوم|لحظة|انتظر|استنى|أتحقق|اتحقق|سأتحقق|ببحث|بيدور|أنا الآن|انا الان|الآن سأ|حالياً أقوم)/i;
+const PROCESS_ONLY = /^(جاري|جارٍ|دعني|دعيني|سأبحث|سابحث|هبحث|أبحث|ابحث|سأقوم|ساقوم|هقوم|لحظة|انتظر|استنى|أتحقق|اتحقق|سأتحقق|ببحث|أنا الآن|انا الان|الآن سأ|حالياً أقوم)/i;
 function isProcessOnly(t){
  const x = String(t || '').trim();
  if(!x) return true;
@@ -323,6 +364,30 @@ export default async function handler(req, res){
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
  try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
  }
+ if(url.searchParams.get('search')){
+ const q = url.searchParams.get('search') || '';
+ const web = await searchWeb(q);
+ return send(res, 200, { query: q, provider: web.provider, chain: web.chain || [], results: web.results || [] });
+ }
+ if(url.searchParams.get('stats')){
+ try{
+  const tok = await token();
+  const day = new Date().toISOString().slice(0,10);
+  const out = {};
+  for(const p of [day, '_totals']){
+   const r = await fetch(FS_BASE() + '/searchStats/' + p, { headers:{ Authorization:'Bearer ' + tok } });
+   if(!r.ok) continue;
+   const j = await r.json().catch(()=>null);
+   const f = (j && j.fields) || {};
+   const flat = {};
+   for(const k of Object.keys(f)){ flat[k] = Number(f[k].integerValue || 0); }
+   out[p] = flat;
+  }
+  const used = (out._totals && out._totals.serperUsed) || 0;
+  if(out._totals) out._totals.creditsLeft = Math.max(0, SERPER_CREDITS_START - used);
+  return send(res, 200, { date: day, stats: out, serperCreditsStart: SERPER_CREDITS_START });
+ }catch(e){ return send(res, 500, { error:String(e && e.message || e) }); }
+ }
  if(url.searchParams.get('probe')){
  const q = url.searchParams.get('probe') || 'test';
  const out = {};
@@ -333,7 +398,9 @@ export default async function handler(req, res){
  const bing = await searchBing(q); out['bing'] = bing ? bing.length : 0;
  const sx = await searchSearx(q); out['searxng'] = sx ? sx.length : 0;
  const wk = await searchWikipedia(q); out['wikipedia'] = wk ? wk.length : 0;
- if(TAVILY_KEY){ const tv = await searchTavily(q); out['tavily'] = tv ? tv.length : 0; }
+ if(TAVILY_KEYS[0]){ const tv = await searchTavilyKey(q, TAVILY_KEYS[0]); out['tavily'] = tv ? tv.length : 0; }
+ if(TAVILY_KEYS[1]){ const tv2 = await searchTavilyKey(q, TAVILY_KEYS[1]); out['tavily2'] = tv2 ? tv2.length : 0; }
+ if(SERPER_KEY){ const sp = await searchSerper(q); out['serper'] = (sp.results || []).length; }
  return send(res, 200, { query: q, results: out, ms: Date.now() - t0, tavilyConfigured: !!TAVILY_KEY });
  }
  if(!question) return send(res, 400, { error: 'question required' });
