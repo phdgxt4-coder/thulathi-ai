@@ -293,6 +293,21 @@ async function bumpSerperCredits(tok){
  }catch(e){}
 }
 
+const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
+
+/* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
+async function searchQueryFor(question){
+ try{
+  const q = await askModel([
+   { role:'system', content: 'حوّل سؤال المستخدم لاستعلام بحث قصير جدًا (٤ لـ ١٠ كلمات) بالإنجليزي، كلمات مفتاحية بس، من غير أي شرح ولا علامات ترقيم. لو السؤال عن إصدار اكتب اسم المكتبة + latest version release. رد بالاستعلام فقط.' },
+   { role:'user', content: String(question || '').slice(0, 300) }
+  ]);
+  const line = String(q || '').split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+  const clean = line.replace(/^["'«»]+|["'«»]+$/g, '').trim();
+  return clean.length >= 3 && clean.length <= 120 ? clean : '';
+ }catch(e){ return ''; }
+}
+
 function queryVariants(q){
  const t = String(q || '').trim();
  const out = [t];
@@ -304,11 +319,12 @@ function queryVariants(q){
  return [...new Set(out.filter(Boolean))].slice(0, 2);
 }
 
-async function searchWeb(q){
+async function searchWeb(q, extra){
  const chain = [];
  const merged = []; const seen = {};
  let firstProvider = '';
- for(const variant of queryVariants(q)){
+ const variants = [ ...(extra ? [extra] : []), ...queryVariants(q) ].filter((v, i, a) => v && a.indexOf(v) === i);
+ for(const variant of variants){
   for(const name of SEARCH_ORDER){
    const p = SEARCHERS[name];
    if(!p) { chain.push(name + ':unknown'); continue; }
@@ -452,14 +468,15 @@ export default async function handler(req, res){
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
- if(best && bestScore >= 0.6){
+ if(best && bestScore >= 0.6 && String(best.answer || '').trim() !== NOT_FOUND){
  const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
  }
 
- // live web search, then one model pass over the results
- const web = await searchWeb(question);
+ // live web search (model-written query first), then one model pass over the results
+ const betterQuery = await searchQueryFor(question);
+ const web = await searchWeb(question, betterQuery);
  await bumpStat(tok, web.provider);
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const SYS = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
@@ -476,11 +493,11 @@ export default async function handler(req, res){
   const strict = [ { role:'system', content: SYS + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer(await askModel(strict));
  }
- if(isProcessOnly(answer)) answer = 'مفيش في نتائج البحث معلومة مؤكدة عن السؤال ده.';
+ if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = NOT_FOUND;
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(web.results.length && durable(question) && !(best && bestScore >= 0.45)){
+ if(web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
