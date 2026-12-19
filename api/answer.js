@@ -424,7 +424,10 @@ function isProcessOnly(t){
 export const config = { maxDuration: 30 };
 
 /* ميزانية زمنية صارمة: الرد لازم يطلع قبل ٢٠ ثانية حتى لو البحث أو الموديل اتأخر */
-const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 18000);
+const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 15000);
+let T0 = Date.now();
+const LEFT = () => BUDGET_MS - (Date.now() - T0);
+const step = (p, cap) => race(p, Math.max(600, Math.min(cap, LEFT() - 400)));
 const race = (p, ms) => Promise.race([
  p,
  new Promise(resolve => setTimeout(() => resolve(null), ms))
@@ -434,6 +437,7 @@ const race = (p, ms) => Promise.race([
 
 export default async function handler(req, res){
  if(req.method === 'OPTIONS'){ cors(res); res.statusCode = 204; return res.end(); }
+ T0 = Date.now();
  const url = new URL(req.url, 'http://x');
  let question = url.searchParams.get('q') || '';
  let persona = url.searchParams.get('persona') || '';
@@ -489,9 +493,9 @@ export default async function handler(req, res){
 
  try{
  let tok = '';
- try{ tok = (await race(token(), 4000)) || ''; }catch(e){ tok = ''; }
+ try{ tok = (await step(token(), 2500)) || ''; }catch(e){ tok = ''; }
  let entries = [];
- if(tok){ try{ entries = (await race(readStore(tok), 4000)) || []; }catch(e){ entries = []; } }
+ if(tok){ try{ entries = (await step(readStore(tok), 2500)) || []; }catch(e){ entries = []; } }
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
@@ -502,9 +506,9 @@ export default async function handler(req, res){
  }
 
  // live web search (model-written query first), then one model pass over the results
- const betterQuery = (await race(searchQueryFor(question), 3500)) || '';
- const web = (await race(searchWeb(question, betterQuery), 8000)) || { provider: 'none', results: [] };
- if(tok) await race(bumpStat(tok, web.provider), 1500);
+ const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
+ const web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
+ if(tok) await step(bumpStat(tok, web.provider), 1200);
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const SYS = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
   + '\nقواعد صارمة:'
@@ -512,15 +516,15 @@ export default async function handler(req, res){
   + '\n- ممنوع أرقام مصادر زي [1] أو [2] أو أي أقواس مراجع أو علامات أدوات. لو عايز تنسب، اكتب اسم المصدر بالكلام: «حسب GitHub Releases».'
   + '\n- لو السؤال عن إصدار أو رقم أو سعر: اكتب الرقم نفسه صريح ومعاه تاريخه لو موجود.'
   + '\n- لو السؤال مقارنة: اذكر كل طرف برقمه/حالته، وبعدين سطر «الفرق» يقول إيه اللي مختلف بالظبط.'
-  + '\n- لو المعلومة مش موجودة في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده. ومتخمّنش.';
+  + '\n- لو النتائج مفيهاش المعلومة: جاوب من معرفتك العامة بشكل عادي ومفيد، وقول في سطر إن ده مش من البحث. أما لو السؤال عن رقم أو سعر أو إصدار أو خبر ومفيش في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده، ومتخمّنش.';
  const skills = await personaSkills(tok, persona || 'ages');
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
- let answer = cleanAnswer((await race(askModel(messages), 7000)) || '');
+ let answer = cleanAnswer((await step(askModel(messages), 6000)) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
-  answer = cleanAnswer((await race(askModel(strict), 6000)) || '');
+  answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
  }
  if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = NOT_FOUND;
  if(!answer) return send(res, 502, { error: 'no answer' });
