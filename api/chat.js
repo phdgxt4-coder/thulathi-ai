@@ -151,14 +151,18 @@ async function logRefusal(provider, question, phrase, attemptNo){
 const COOLDOWN = new Map();
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+let LT_CACHE = { tok: '', exp: 0 };
 async function learnerToken(){
+ if(LT_CACHE.tok && Date.now() < LT_CACHE.exp) return LT_CACHE.tok;
  const KEY = process.env.FIREBASE_API_KEY || '';
  const em = process.env.ZYNEX_LEARNER_EMAIL || '';
  const pw = process.env.ZYNEX_LEARNER_PASSWORD || '';
  if(!KEY || !em || !pw) return '';
  const a = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + KEY, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email: em, password: pw, returnSecureToken:true }) });
  const aj = await a.json().catch(()=>({}));
- return a.ok ? (aj.idToken || '') : '';
+ if(!a.ok) return '';
+ LT_CACHE = { tok: aj.idToken || '', exp: Date.now() + 45 * 60 * 1000 };
+ return LT_CACHE.tok;
 }
 
 async function logProviderError(provider, status, snippet, question, round){
