@@ -109,10 +109,21 @@ async function waitState(jobId, states, onTick, maxMs){
 }
 
 /* ---------- رفع وفك ---------- */
+async function deleteJob(id){
+  if(!id) return;
+  try{
+    const list = await gh(repoPath("/contents/jobs/" + id + "?ref=" + GH.branch)).then(r => r.json());
+    for(const f of (Array.isArray(list) ? list : [])){
+      await gh(repoPath("/contents/" + f.path), { method: "DELETE", body: JSON.stringify({ message: "cleanup " + id, sha: f.sha, branch: GH.branch }) });
+    }
+  }catch(e){ /* الشغل القديم مش مشكلة لو مش موجود */ }
+}
 export async function apkOpen(file, onStep){
+  const prev = JOB && JOB.id;
   const id = "j" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const name = file.name || "app.apk";
   onStep({ job: id, name: name, state: "uploading", pct: 8 });
+  if(prev && prev !== id) await deleteJob(prev);
   await ensureBranch();
   const b64 = await fileToB64(file);
   onStep({ job: id, name: name, state: "uploading", pct: 30 });
