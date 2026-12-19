@@ -153,7 +153,7 @@ body{overflow:hidden}
 
 /* ---------- header ---------- */
 .hdr{flex:none;background:var(--bg);position:relative;z-index:4}
-.chips-wrap{position:relative;padding:0 18px}
+.chips-wrap{position:relative;padding:0}
 .chips-wrap .chips{padding:6px 0 8px}
 .chips-wrap.more::after{content:"";position:absolute;top:0;bottom:0;inset-inline-end:0;width:34px;pointer-events:none;background:linear-gradient(to var(--fade-dir,left),var(--bg) 10%,rgba(255,255,255,0))}
 .chip{padding:0 12px 0 9px}

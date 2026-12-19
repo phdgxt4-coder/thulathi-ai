@@ -473,6 +473,11 @@ function bodyHtml(text, tool){
       const have = String(segs[i].code || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean).join("\n");
       if(want && (have === want || have.endsWith(want) || want.endsWith(have))){ idx = i; break; }
     }
+    if(idx === -1){
+      for(let i = segs.length - 1; i >= 0; i--){
+        if(segs[i].type === "code" && /^(js|javascript)$/i.test(String(segs[i].lang || ""))){ idx = i; break; }
+      }
+    }
     if(idx === -1) for(let i = segs.length - 1; i >= 0; i--){ if(segs[i].type === "code"){ idx = i; break; } }
     if(idx > -1) segs[idx].tool = tool;
     else segs.push({ type: "code", lang: "js", code: tool.code || "", tool: tool });
@@ -554,6 +559,16 @@ $("thread").addEventListener("click", async ev => {
 });
 
 /* ===================== الرسم: الرسائل ===================== */
+function stripSources(text){
+  const t = String(text || "");
+  const re = /(^|\n)[ \t]*(?:المصادر|مصادر|المراجع|sources)[ \t]*[:：]?[ \t]*\n/gi;
+  let m, last = null;
+  while((m = re.exec(t)) !== null){ last = m; }
+  if(!last) return t;
+  const cut = t.slice(0, last.index).trim();
+  return cut.length >= 40 ? cut : t;
+}
+
 function stripSpeaker(text, name){
   let t = String(text || "").replace(/^[\s\u200e\u200f]+/, "");
   const names = allPersonas().map(x => String(x.name || "")).filter(Boolean);
@@ -1009,6 +1024,7 @@ async function answer(personaId, text, history, userMsgId, routed){
   const loose = looseNotes(parsed.text || "");
   const collected = (parsed.notes || []).concat(loose.notes);
   let finalText = stripSpeaker(loose.text || "", p.name) || "(مردتش بحاجة)";
+  if(toolInfo && toolInfo.type === "search") finalText = stripSources(finalText);
   if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند طول.)";
 
   if(canMem){
