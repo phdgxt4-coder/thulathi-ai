@@ -1,35 +1,54 @@
-/* ===== وجوه الشخصيات: SVG جوّه الصفحة، من غير أي ملف برّه ===== */
-export function faceSVG(id, color, size){
-  const c = color || "#888888";
-  const s = size || 28;
-  const skin = "#f0d0ad";
-  const hair = "#3a2b22";
-  const shapes = {
+/* ===== وجوه الشخصيات: أيقونات خطّية جوّه دايرة ملوّنة، SVG جوّه الصفحة ===== */
+export function faceSVG(id, color, size, cls){
+  const c = color || "#38bdf8";
+  const s = size || 40;
+  const ring = 21;
+  const icons = {
+    /* ماكس: وش بيضحك بسماعة */
     max:
-      '<path d="M18.5 33c0-9 6-15 13.5-15S45.5 24 45.5 33c-1.5-4-4-6.5-8-7.2-4.5-.8-9 .4-12.5 2.6-2 1.3-3.5 3-4.5 4.6z" fill="' + hair + '"/>' +
-      '<ellipse cx="32" cy="36.5" rx="13.5" ry="15" fill="' + skin + '"/>' +
-      '<path d="M18.5 33c0-9 6-15 13.5-15S45.5 24 45.5 33c-1.5-4-4-6.5-8-7.2-4.5-.8-9 .4-12.5 2.6-2 1.3-3.5 3-4.5 4.6z" fill="' + hair + '"/>' +
-      '<circle cx="26.8" cy="36.5" r="1.8" fill="#20242c"/><circle cx="37.2" cy="36.5" r="1.8" fill="#20242c"/>' +
-      '<path d="M22.6 31.4c2-1 4-1.2 6-.6M35.4 30.8c2-.6 4-.4 6 .6" stroke="' + hair + '" stroke-width="1.6" fill="none" stroke-linecap="round"/>' +
-      '<path d="M27 44.6c2.6 2.3 7.4 2.3 10 0" stroke="#8a5a3b" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
+      '<path d="M19.5 31a12.5 12.5 0 0 1 25 0" fill="none" stroke="' + c + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<rect x="16.5" y="29" width="5.4" height="9.6" rx="2.7" fill="' + c + '"/>' +
+      '<rect x="42.1" y="29" width="5.4" height="9.6" rx="2.7" fill="' + c + '"/>' +
+      '<path d="M44.8 38.6v3.2a3.4 3.4 0 0 1-3.4 3.4h-3.2" fill="none" stroke="' + c + '" stroke-width="1.9" stroke-linecap="round"/>' +
+      '<circle cx="26.6" cy="34.6" r="2.05" fill="' + c + '"/>' +
+      '<circle cx="37.4" cy="34.6" r="2.05" fill="' + c + '"/>' +
+      '<path d="M26.4 41.2c2.6 2.7 8.6 2.7 11.2 0" fill="none" stroke="' + c + '" stroke-width="2.1" stroke-linecap="round"/>',
+    /* ليو: </> */
     leo:
-      '<ellipse cx="32" cy="37" rx="13" ry="15" fill="' + skin + '"/>' +
-      '<path d="M18.5 33.5 21 21.5l5 6.5 2.6-8.5L33 27.5l4.4-8 2.6 8.5 5-6.5 2.5 12z" fill="#1f2937"/>' +
-      '<rect x="21" y="33" width="9.5" height="7.5" rx="3.4" fill="none" stroke="' + c + '" stroke-width="1.7"/>' +
-      '<rect x="33.5" y="33" width="9.5" height="7.5" rx="3.4" fill="none" stroke="' + c + '" stroke-width="1.7"/>' +
-      '<path d="M30.5 36.6h3" stroke="' + c + '" stroke-width="1.7"/>' +
-      '<circle cx="25.8" cy="36.8" r="1.5" fill="#20242c"/><circle cx="38.2" cy="36.8" r="1.5" fill="#20242c"/>' +
-      '<path d="M28 45.8h8" stroke="#8a5a3b" stroke-width="1.8" stroke-linecap="round"/>',
+      '<path d="M26.6 27.4 19.8 34l6.8 6.6" fill="none" stroke="' + c + '" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M37.4 27.4 44.2 34l-6.8 6.6" fill="none" stroke="' + c + '" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M35.2 24.6 28.8 43.4" fill="none" stroke="' + c + '" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>',
+    /* إيريس: طاقية تخرّج */
     iris:
-      '<path d="M17 34c0-10.5 6.6-17 15-17s15 6.5 15 17v14.5c0 4.4-2.2 6.5-4.4 6.5V38.5c-2.4 2.2-6 3.2-10.6 3.2s-8.2-1-10.6-3.2V55c-2.2 0-4.4-2.1-4.4-6.5z" fill="#3b2a3f"/>' +
-      '<ellipse cx="32" cy="37.5" rx="12.4" ry="14.4" fill="' + skin + '"/>' +
-      '<path d="M19.2 34.5c1-8.4 6.1-13.5 12.8-13.5s11.8 5.1 12.8 13.5c-3.2-4.2-7.4-5.8-12.8-5.8s-9.6 1.6-12.8 5.8z" fill="#3b2a3f"/>' +
-      '<circle cx="26.9" cy="37.6" r="1.8" fill="#20242c"/><circle cx="37.1" cy="37.6" r="1.8" fill="#20242c"/>' +
-      '<path d="M23.6 34.6c1.4-1 3-1.3 4.6-1M35.8 33.6c1.6-.3 3.2 0 4.6 1" stroke="#3b2a3f" stroke-width="1.4" fill="none" stroke-linecap="round"/>' +
-      '<path d="M27.4 45.4c2.4 2 6.8 2 9.2 0" stroke="#a5605f" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="18.6" cy="43" r="1.5" fill="' + c + '"/><circle cx="45.4" cy="43" r="1.5" fill="' + c + '"/>'
+      '<path d="M32 20.6 47 26.4 32 32.2 17 26.4z" fill="' + c + '" opacity=".22"/>' +
+      '<path d="M32 20.6 47 26.4 32 32.2 17 26.4z" fill="none" stroke="' + c + '" stroke-width="2.1" stroke-linejoin="round"/>' +
+      '<path d="M46.2 27v6.4" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<circle cx="46.2" cy="35.2" r="1.9" fill="' + c + '"/>' +
+      '<path d="M23.4 30.4v3.2c0 4 3.9 7.2 8.6 7.2s8.6-3.2 8.6-7.2v-3.2" fill="none" stroke="' + c + '" stroke-width="2.1" stroke-linecap="round"/>' +
+      '<circle cx="27.9" cy="36.4" r="1.9" fill="' + c + '"/>' +
+      '<circle cx="36.1" cy="36.4" r="1.9" fill="' + c + '"/>' +
+      '<path d="M29 41.4c1.7 1.5 4.3 1.5 6 0" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round"/>'
   };
-  return '<svg class="face" width="' + s + '" height="' + s + '" viewBox="0 0 64 64" aria-hidden="true">' +
-    '<circle cx="32" cy="34" r="21" fill="none" stroke="' + c + '" stroke-width="2" opacity=".35"/>' +
-    (shapes[id] || shapes.max) + "</svg>";
+  return '<svg class="face ' + (cls || "") + '" width="' + s + '" height="' + s + '" viewBox="0 0 64 64" aria-hidden="true">' +
+    '<circle cx="32" cy="32" r="' + ring + '" fill="' + c + '" opacity=".07"/>' +
+    '<circle cx="32" cy="32" r="' + ring + '" fill="none" stroke="' + c + '" stroke-width="1.9" opacity=".85"/>' +
+    (icons[id] || icons.max) +
+    '</svg>';
 }
+
+export const BRAIN_SVG =
+  '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">' +
+    '<defs><linearGradient id="zg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/>' +
+    '</linearGradient></defs>' +
+    '<path d="M31 15c-3.4-5-11.6-5.4-15 .4-5 1-8 6-5.8 11-3.8 3.4-3.6 9.4.4 12.6-.8 5.6 4 10.2 9.6 9.2 1.8 4 7.4 5.4 11.6 2.4" ' +
+      'fill="none" stroke="url(#zg)" stroke-width="2.3" stroke-linecap="round"/>' +
+    '<path d="M33 15c3.4-5 11.6-5.4 15 .4 5 1 8 6 5.8 11 3.8 3.4 3.6 9.4-.4 12.6.8 5.6-4 10.2-9.6 9.2-1.8 4-7.4 5.4-11.6 2.4" ' +
+      'fill="none" stroke="url(#zg)" stroke-width="2.3" stroke-linecap="round"/>' +
+    '<path d="M32 14.4v35.4" fill="none" stroke="url(#zg)" stroke-width="1.6" opacity=".55"/>' +
+    '<path d="M32 26.5h-6.5M32 37.5h6.5" stroke="url(#zg)" stroke-width="1.5" opacity=".8"/>' +
+    '<circle cx="25.5" cy="26.5" r="2.4" fill="#38bdf8"/>' +
+    '<circle cx="38.5" cy="37.5" r="2.4" fill="#a78bfa"/>' +
+    '<circle cx="22.6" cy="44.4" r="1.9" fill="#38bdf8" opacity=".9"/>' +
+    '<circle cx="41.6" cy="20.2" r="1.9" fill="#a78bfa" opacity=".9"/>' +
+  '</svg>';
