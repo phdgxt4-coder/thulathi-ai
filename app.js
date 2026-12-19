@@ -8,11 +8,11 @@ import {
   onSnapshot, addDoc, updateDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import { iconSVG, hydrateIcons } from "./icons.js";
+import { iconSVG, hydrateIcons } from "./icons.js?v=47";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=46";
+} from "./logic.js?v=47";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -406,12 +406,80 @@ function mdText(chunk){
   return html;
 }
 
-function codeBlockHtml(lang, code, tool){
+function codeExt(lang){
+  const m = { js:"js", javascript:"js", jsx:"jsx", ts:"ts", typescript:"ts", tsx:"tsx", py:"py", python:"py",
+    html:"html", css:"css", json:"json", sh:"sh", bash:"sh", shell:"sh", sql:"sql", java:"java",
+    c:"c", cpp:"cpp", "c++":"cpp", cs:"cs", go:"go", php:"php", rb:"rb", ruby:"rb",
+    md:"md", markdown:"md", yml:"yml", yaml:"yaml", txt:"txt", text:"txt" };
+  return m[String(lang || "").toLowerCase()] || "txt";
+}
+function fileFromText(t){
+  const m = String(t || "").match(/([A-Za-z0-9_\-]+\.[A-Za-z0-9]{1,5})\b/);
+  const ok = /(js|jsx|ts|tsx|py|html|css|json|sh|sql|java|cpp|cs|go|php|rb|md|yml|yaml|txt)$/i;
+  return m && ok.test(m[1]) ? m[1] : "";
+}
+function isLongCode(code){
+  const c = String(code || "");
+  return c.split("\n").length >= 8 || c.length >= 320;
+}
+function codeBlockHtml(lang, code, tool, fileName){
   const label = String(lang || "code");
+  const name = fileName || fileFromText(code) || ("zynex-code." + codeExt(lang));
+  const long = isLongCode(code);
   const head = '<div class="code-head"><span class="code-lang">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</span>" +
-    (tool ? '<span class="code-ran">✓ ran</span>' : '<button class="code-copy" type="button" data-copy>نسخ</button>') + "</div>";
+    '<span class="code-actions">' +
+      (tool ? '<span class="code-ran">✓ ran</span>' : "") +
+      '<button class="code-btn code-copy" type="button" data-copy aria-label="نسخ الكود">' + icon("copy", 12) + "<span>نسخ</span></button>" +
+      (long ? '<button class="code-btn code-dl" type="button" data-dl="' + esc(name) + '" aria-label="تنزيل الملف">' + icon("download", 12) + "<span>تنزيل</span></button>" : "") +
+    "</span></div>";
   const out = tool ? '<div class="code-out"><span>&gt;</span>' + esc(tool.output || "(مفيش ناتج)") + "</div>" : "";
   return '<div class="code-wrap">' + head + '<pre class="code-block"><code>' + esc(code) + "</code></pre>" + out + "</div>";
+}
+
+async function copyText(text){
+  try{
+    if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(text); return true; }
+  }catch(e){}
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.top = "-1000px"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if(ok) return true;
+  }catch(e){}
+  return false;
+}
+function downloadText(name, text){
+  try{
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.rel = "noopener";
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { try{ URL.revokeObjectURL(url); }catch(e){} a.remove(); }, 2000);
+    return true;
+  }catch(e){
+    try{
+      const w = window.open("", "_blank");
+      if(w && w.document){
+        w.document.write("<pre>" + String(text).replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c])) + "</pre>");
+        return true;
+      }
+    }catch(_){}
+    return false;
+  }
+}
+function flashBtn(btn, text){
+  const span = btn.querySelector("span");
+  if(!span) return;
+  const old = span.textContent;
+  span.textContent = text;
+  btn.classList.add("code-btn-done");
+  clearTimeout(btn.__t);
+  btn.__t = setTimeout(() => { span.textContent = old; btn.classList.remove("code-btn-done"); }, 1800);
 }
 
 function stripSpeaker(text, name){
@@ -456,9 +524,12 @@ function bodyHtml(text, tool){
     if(idx > -1) segs[idx].tool = tool;
     else segs.push({ type: "code", lang: "js", code: tool.code || "", tool });
   }
-  return segs.map(s => s.type === "code"
-    ? codeBlockHtml(s.lang, s.code, s.tool)
-    : '<div class="message-text">' + mdText(s.text) + "</div>").join("");
+  let seenName = "";
+  return segs.map(s => {
+    if(s.type === "code") return codeBlockHtml(s.lang, s.code, s.tool, seenName || fileFromText(s.code));
+    seenName = fileFromText(s.text) || seenName;
+    return '<div class="message-text">' + mdText(s.text) + "</div>";
+  }).join("");
 }
 
 function timeOf(ts){
@@ -512,10 +583,26 @@ function renderMessages(){
     return;
   }
   box.innerHTML = all.map(m => chatRow(m, !!m.__draft)).join("");
-  box.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", () => {
-    const code = btn.closest(".code-wrap").querySelector("code");
+  box.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", async () => {
+    const wrap = btn.closest(".code-wrap");
+    const code = wrap && wrap.querySelector("code");
     if(!code) return;
-    navigator.clipboard.writeText(code.innerText).then(() => toast("اتنسخ.")).catch(() => toast("مش قادر أنسخ."));
+    const ok = await copyText(code.innerText);
+    if(ok){ flashBtn(btn, "اتنسخ"); return; }
+    try{
+      const r = document.createRange(); r.selectNodeContents(code);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    }catch(e){}
+    flashBtn(btn, "اختار وانسخ");
+    toast("المتصفح منع النسخ التلقائي — الكود متحدد، اضغط نسخ.");
+  }));
+  box.querySelectorAll("[data-dl]").forEach(btn => btn.addEventListener("click", () => {
+    const wrap = btn.closest(".code-wrap");
+    const code = wrap && wrap.querySelector("code");
+    if(!code) return;
+    const name = btn.dataset.dl || "zynex-code.txt";
+    if(downloadText(name, code.innerText)){ flashBtn(btn, "اتحمّل"); toast("اتحمّل: " + name); }
+    else { toast("مش قادر أنزّل الملف — حدد الكود وانسخه."); }
   }));
   box.querySelectorAll(".meta-star").forEach(b => b.addEventListener("click", () => toast("شكرًا، سجّلنا إن الرد مفيد.")));
   if(near) box.scrollTop = box.scrollHeight;
