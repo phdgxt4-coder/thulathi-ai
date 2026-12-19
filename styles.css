@@ -78,3 +78,8 @@
 .code-btn:hover{background:rgba(255,255,255,.09);color:#e6e8f4}
 .code-btn-done{color:#7fe3b4;border-color:rgba(96,216,168,.4);background:rgba(70,196,148,.12)}
 .code-copy,.code-dl{position:static;width:auto;height:24px;padding:0 8px}
+/* ===== ZYNEX: تلميح إن صف الشخصيات بيتسحب ===== */
+.team-strip{position:relative}
+.team-strip:after{content:"";position:absolute;inset-block:46px 10px;inset-inline-start:6px;width:30px;border-radius:12px;pointer-events:none;opacity:0;transition:opacity .22s;background:linear-gradient(to left,rgba(13,16,28,0),rgba(13,16,28,.92))}
+.team-strip.strip-scrollable:after{opacity:1}
+@media(max-width:680px){.team-strip:after{inset-block:44px 8px;width:34px}}

@@ -12,7 +12,7 @@ import { iconSVG, hydrateIcons } from "./icons.js?v=47";
 import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
   extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=47";
+} from "./logic.js?v=48";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -281,6 +281,18 @@ function renderNav(){
   $("navMemCount").textContent = arNum(notes.length);
 }
 
+function updateStripHint(){
+  const box = $("personaCards");
+  if(!box) return;
+  const wrap = box.closest(".team-strip");
+  if(!wrap) return;
+  const more = box.scrollWidth - box.clientWidth > 4;
+  const max = box.scrollWidth - box.clientWidth;
+  const atEnd = Math.abs(box.scrollLeft) >= max - 6;
+  wrap.classList.toggle("strip-scrollable", more && !atEnd);
+  wrap.classList.toggle("strip-hint", more);
+}
+
 function renderTeam(){
   const list = allPersonas();
   $("teamList").innerHTML = list.map(p =>
@@ -291,6 +303,7 @@ function renderTeam(){
   $("teamList").querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
     target = b.dataset.pick;
     setView("room");
+    renderTeam();
     renderRoute();
   }));
 
@@ -310,6 +323,21 @@ function renderTeam(){
     renderTeam();
     renderRoute();
   }));
+
+  const strip = $("personaCards");
+  if(strip){
+    const card = strip.querySelector(".persona-selected");
+    if(card){
+      try{ card.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); }
+      catch(e){ strip.scrollLeft = card.offsetLeft - strip.clientWidth / 2; }
+    }
+    updateStripHint();
+    if(!strip.__wired){
+      strip.__wired = true;
+      strip.addEventListener("scroll", updateStripHint, { passive: true });
+      window.addEventListener("resize", updateStripHint);
+    }
+  }
 
   $("miniRoster").innerHTML = list.map(p =>
     '<div class="mini-person">' + avatar(p.id, true) + "<div><b>" + esc(p.name) + "</b><small>" +
