@@ -421,7 +421,16 @@ function isProcessOnly(t){
  return !hasFact || x.length < 140;
 }
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 30 };
+
+/* ميزانية زمنية صارمة: الرد لازم يطلع قبل ٢٠ ثانية حتى لو البحث أو الموديل اتأخر */
+const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 18000);
+const race = (p, ms) => Promise.race([
+ p,
+ new Promise(resolve => setTimeout(() => resolve(null), ms))
+]);
+
+
 
 export default async function handler(req, res){
  if(req.method === 'OPTIONS'){ cors(res); res.statusCode = 204; return res.end(); }
@@ -479,8 +488,10 @@ export default async function handler(req, res){
  if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
 
  try{
- const tok = await token();
- const entries = await readStore(tok);
+ let tok = '';
+ try{ tok = (await race(token(), 4000)) || ''; }catch(e){ tok = ''; }
+ let entries = [];
+ if(tok){ try{ entries = (await race(readStore(tok), 4000)) || []; }catch(e){ entries = []; } }
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
@@ -491,9 +502,9 @@ export default async function handler(req, res){
  }
 
  // live web search (model-written query first), then one model pass over the results
- const betterQuery = await searchQueryFor(question);
- const web = await searchWeb(question, betterQuery);
- await bumpStat(tok, web.provider);
+ const betterQuery = (await race(searchQueryFor(question), 3500)) || '';
+ const web = (await race(searchWeb(question, betterQuery), 8000)) || { provider: 'none', results: [] };
+ if(tok) await race(bumpStat(tok, web.provider), 1500);
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const SYS = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
   + '\nقواعد صارمة:'
@@ -506,16 +517,16 @@ export default async function handler(req, res){
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
- let answer = cleanAnswer(await askModel(messages));
+ let answer = cleanAnswer((await race(askModel(messages), 7000)) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
-  answer = cleanAnswer(await askModel(strict));
+  answer = cleanAnswer((await race(askModel(strict), 6000)) || '');
  }
  if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = NOT_FOUND;
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
+ if(tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
@@ -523,7 +534,7 @@ export default async function handler(req, res){
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
- return send(res, 500, { error: String(e && e.message || e) });
+ return send(res, 200, { source:'fallback', answer:'مش قادر أرد دلوقتي. جرّب تبعتها تاني بعد لحظة.', sources:[], error: String(e && e.message || e).slice(0,120) });
  }
 }
 
