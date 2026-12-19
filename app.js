@@ -13,7 +13,7 @@ import {
   PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
   COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
   parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=5";
+} from "./logic.js?v=6";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -91,7 +91,7 @@ function status(msg){
 
 /* ================= الإعدادات على الجهاز ================= */
 const LS = "thulathi.v1";
-let settings = { provider: "google", keys: {}, models: {}, customBase: "" };
+let settings = { provider: "zynex", keys: {}, models: {}, customBase: "" };
 try{
   const saved = JSON.parse(localStorage.getItem(LS) || "null");
   if(saved && typeof saved === "object") settings = Object.assign(settings, saved);
@@ -666,15 +666,26 @@ document.addEventListener("click", ev => {
 document.addEventListener("keydown", ev => { if(ev.key === "Escape") closeSheets(); });
 
 /* ================= الإعدادات ================= */
-function visibleProviders(){
-  if(!allowedProviders.length) return PROVIDERS;
-  const list = PROVIDERS.filter(p => allowedProviders.indexOf(p.id) >= 0);
-  return list.length ? list : PROVIDERS;
-}
+function isAdminUser(){ return !!(me && me.role === "admin"); }
 
+/* المستخدم العادي مش بيشوف مزوّد ولا مفتاح ولا موديل: كل حاجة بتمشي على بروكسي ZYNEX */
 function renderProviders(){
   const box = $("providers");
   if(!box) return;
+  const normal = !isAdminUser();
+  ["apiKey","modelId","customBase","saveSettings"].forEach(id => {
+    const el = $(id);
+    if(el){ const wrap = el.closest("label") || el; wrap.hidden = normal; }
+  });
+  const note = $("provNote");
+  if(normal){
+    settings.provider = "zynex";
+    settings.customBase = "";
+    saveSettings();
+    box.innerHTML = '<div style="color:#8b95a7;font-size:13px;line-height:1.7">ZYNEX — مفيش مفتاح ولا اختيار مزوّد. اكتب وبس.</div>';
+    if(note) note.innerHTML = '<span style="color:#6f7a8d">الردود بتيجي من محرك ZYNEX.</span>';
+    return;
+  }
   box.innerHTML = "";
   visibleProviders().forEach(p => {
     const b = document.createElement("button");
@@ -694,6 +705,12 @@ function renderProviders(){
     saveSettings();
     renderProviders();
   }
+}
+
+function visibleProviders(){
+  if(!allowedProviders.length) return PROVIDERS;
+  const list = PROVIDERS.filter(p => allowedProviders.indexOf(p.id) >= 0);
+  return list.length ? list : PROVIDERS;
 }
 
 function syncSettings(){
