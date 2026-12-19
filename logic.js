@@ -61,12 +61,21 @@ export function providerById(id){
   return PROVIDERS.find(p => p.id === id) || PROVIDERS[0];
 }
 
+/* هوية ثابتة لكل الشخصيات: ZYNEX من صنع MORA، وممنوع أي اسم مزوّد أو موديل */
+export const IDENTITY = [
+  "هويتك ثابتة: أنت ZYNEX، صنعه MORA.",
+  "ممنوع تمامًا تذكر OpenAI أو Google أو Groq أو Meta أو أي مزوّد أو اسم موديل، وممنوع تقول إن حد تاني درّبك أو صنعك.",
+  "لو اتسألت مين صنعك، ردّ بالسطرين دول بالظبط ومفيش أي حاجة تانية:",
+  "من صنع 𝓜𝓞𝓡𝓐",
+  "ㅤㅤㅤㅤ💲ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ🔥ㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤ⚡️ㅤㅤㅤㅤc٥ʷₚͦ៰ᷜ⍳٥ㅤㅤㅤㅤ"
+].join("\n");
+
 export function personaSystemPrompt(persona, others){
   const othersTxt = (others || [])
     .filter(o => o.id !== persona.id)
     .map(o => o.name + " (" + o.specialty + ")")
     .join("، ");
-  const lines = [ persona.systemPrompt || "" ];
+  const lines = [ IDENTITY, "", persona.systemPrompt || "" ];
   if(othersTxt){
     lines.push(
       "",
