@@ -352,3 +352,7 @@ input.input::placeholder,textarea.input::placeholder{color:#8a8a8a}
 .code-top{position:sticky;top:0;z-index:3;border-radius:var(--r) var(--r) 0 0}
 .hint.err{min-height:16px;margin:6px 2px 0}
 .sw:disabled{opacity:.45}
+
+/* failure line: two lines max, tap to open the whole text */
+.ferr{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.ferr.exp{display:block;-webkit-line-clamp:unset;overflow:visible}
