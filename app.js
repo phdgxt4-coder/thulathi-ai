@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=53";
+import * as L from "./logic.js?v=54";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -1025,6 +1025,7 @@ async function answer(personaId, text, history, userMsgId, routed){
   const collected = (parsed.notes || []).concat(loose.notes);
   let finalText = stripSpeaker(loose.text || "", p.name) || "(مردتش بحاجة)";
   if(toolInfo && toolInfo.type === "search") finalText = stripSources(finalText);
+  finalText = finalText.split("\n").filter(l => !/^[\]\[]*\s*(?:بحث|كود)\s*:/.test(l.trim())).join("\n").trim();
   if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند طول.)";
 
   if(canMem){
