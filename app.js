@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=50";
+import * as L from "./logic.js?v=52";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
