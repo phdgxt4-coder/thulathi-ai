@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=65";
-import * as APK from "./apk.js?v=72";
+import * as APK from "./apk.js?v=73";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);

@@ -183,6 +183,11 @@ export async function apkSearch(q){
   }
   return [];
 }
+export async function apkAddJava(path, content){
+  if(!JOB) throw new Error("مفيش ملف مفتوح");
+  await putFile("jobs/" + JOB.id + "/java/" + path, b64utf8(content), "java: " + path);
+  return true;
+}
 export async function apkWrite(path, content){
   if(!JOB) throw new Error("مفيش ملف مفتوح");
   await putFile("jobs/" + JOB.id + "/src/" + path, b64utf8(content), "edit: " + path);
@@ -238,6 +243,7 @@ export function apkToolHelp(){
     "- [[اقرا: المسار]] يقرا ملف بالكامل (زي res/values/strings.xml أو AndroidManifest.xml أو ملف smali).",
     "- [[ابحث: نص]] يدوّر جوه كل الملفات ويرجّع المسار ورقم السطر.",
     "- [[عدل: المسار]] وبعده المحتوى الجديد كامل وبعده [[/عدل]].",
+    "- [[جافا: com/agent/MyClass.java]] وبعدها كود الجافا كامل وبعده [[/جافا]] — بيتحوّل dex وينضاف للتطبيق وقت البناء.",
     "- [[ابني]] يبني ويوقّع ويرجّع نسخة للتنزيل.",
     "قواعد: ماتخترعش مسار مش موجود، واقرا الملف قبل ما تعدّله، وقول بصراحة لو حاجة مش قادر عليها."
   ].join("\n");
@@ -252,6 +258,10 @@ export function apkParse(text){
     const mm = re.exec(out.text);
     if(mm) out.call = { type: "write", path: mm[1].trim(), content: mm[2].replace(/^\n/, "").replace(/\n$/, "") };
   }
+  else if((m = /\[\[جافا:\s*([^\]]+)\]\]/.exec(out.text))){
+    const jm = /\[\[جافا:\s*([^\]]+)\]\]([\s\S]*?)\[\[\/جافا\]\]/.exec(out.text);
+    if(jm) out.call = { type: "java", path: jm[1].trim(), content: jm[2].replace(/^\n/, "").replace(/\n$/, "") };
+  }
   else if((m = /\[\[اقرا:\s*([^\]]+)\]\]/.exec(out.text))){ out.call = { type: "read", path: m[1].trim() }; }
   else if((m = /\[\[ابحث:\s*([^\]]*)\]\]/.exec(out.text))){ out.call = { type: "search", q: m[1].trim() }; }
   else if((m = /\[\[ملفات:\s*([^\]]*)\]\]/.exec(out.text))){ out.call = { type: "list", q: m[1].trim() }; }
@@ -259,6 +269,7 @@ export function apkParse(text){
     out.text = out.text
       .replace(/\[\[ابني\]\]/g, "")
       .replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "")
+      .replace(/\[\[جافا:[\s\S]*?\[\[\/جافا\]\]/g, "")
       .replace(/\[\[اقرا:[^\]]*\]\]/g, "")
       .replace(/\[\[ابحث:[^\]]*\]\]/g, "")
       .replace(/\[\[ملفات:[^\]]*\]\]/g, "")
@@ -285,6 +296,10 @@ export async function apkRun(call, onStep){
       const hits = await apkSearch(call.q);
       if(!hits.length) return "مفيش نتائج لـ «" + call.q + "».";
       return "نتائج «" + call.q + "» (" + hits.length + "):\n" + hits.slice(0, 60).map(x => x.f + ":" + x.l + "  " + x.t).join("\n");
+    }
+    if(call.type === "java"){
+      await apkAddJava(call.path, call.content);
+      return "اتضاف كلاس جافا في " + call.path + " وهيتحول dex وقت البناء.";
     }
     if(call.type === "write"){
       await apkWrite(call.path, call.content);
