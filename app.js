@@ -577,8 +577,7 @@ function applyTheme(mode){
 (function initTheme(){
   let saved = null;
   try{ saved = localStorage.getItem(THEME_KEY); }catch(e){}
-  const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(saved || (dark ? "dark" : "light"));
+  applyTheme(saved || "dark");
 })();
 
 /* ================= الشرائح ================= */
