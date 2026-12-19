@@ -319,5 +319,30 @@ input.input::placeholder,textarea.input::placeholder{color:#8a8a8a}
 /* ---------- small phones ---------- */
 @media (max-height:700px){.login-main{padding-top:40px}.login-hello{margin-top:28px}}
 
+/* ---------- apk build states ---------- */
+.filecard{flex-wrap:wrap}
+.fsize .fstate{color:inherit}
+.ferr{display:block;color:var(--ink);font-size:11px;line-height:1.55;margin-top:5px}
+.pbar{display:block;height:3px;border-radius:2px;background:rgba(0,0,0,.09);margin-top:7px;overflow:hidden}
+.pbar>i{display:block;height:100%;background:var(--ink);border-radius:2px;transition:width .25s ease}
+.dlbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:0 14px;border:0;border-radius:var(--r);background:var(--ink);color:#fff;font:inherit;font-size:11.5px;font-weight:500;cursor:pointer}
+.tfield{display:flex;gap:8px;align-items:center;padding:0 14px 14px}
+.tfield .input{flex:1 1 auto;min-width:0;width:auto;text-align:left}
+.tfield .btn{min-height:44px;padding:0 18px;flex:0 0 auto;width:auto}
+
 .frow{display:flex;gap:6px;margin-top:8px}
 .frow .cbtn{flex:1;justify-content:center}
+
+/* ---------- apk build card ---------- */
+.filecard{flex-wrap:wrap;row-gap:0}
+.filecard .badge{white-space:nowrap;flex:0 0 auto}
+.fbar{flex-basis:100%;display:block;height:3px;border-radius:2px;background:rgba(0,0,0,.09);margin-top:8px;overflow:hidden}
+.fbar>i{display:block;height:100%;background:var(--ink);border-radius:2px;transition:width .25s ease}
+.ferr{flex-basis:100%;display:block;color:var(--ink);font-size:11px;line-height:1.55;margin-top:7px}
+.facts{flex-basis:100%;display:flex;gap:6px;margin-top:8px}
+.fbtn{flex:1;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:var(--r);background:var(--ink);color:#fff;font:inherit;font-size:11.5px;font-weight:500;cursor:pointer}
+.fbtn:disabled{opacity:.5}
+.fbtn.ghost{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.tfield{display:flex;gap:8px;align-items:center;padding:0 14px 14px}
+.tfield .input{flex:1 1 auto;min-width:0;width:auto;text-align:left}
+.tfield .btn{min-height:44px;padding:0 18px;flex:0 0 auto;width:auto}

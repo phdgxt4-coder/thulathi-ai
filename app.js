@@ -13,8 +13,8 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=57";
-import * as APK from "./apk.js?v=58";
+import * as L from "./logic.js?v=59";
+import * as APK from "./apk.js?v=59";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -596,24 +596,47 @@ const FILE_STATE = {
   uploading: "بيرفع…",
   opening: "بيفك الملف…",
   ready: "مفكوك",
-  failed: "فشل، جرّب تاني",
-  unsupported: "النوع ده لسه مش مدعوم",
+  built: "النسخة جاهزة",
+  error: "الفك وقف",
+  failed: "الفك وقف",
+  unsupported: "مش مدعوم",
   pending: "مستني المفتاح"
 };
 function fileRow(m){
   const f = m.file || {};
-  const label = FILE_STATE[f.state] || FILE_STATE.pending;
-  const sub = [sizeText(f.size), f.files ? arNum(f.files) + " ملف" : ""].filter(Boolean).join(" · ");
-  const ready = f.state === "ready" && f.job;
-  const acts = ready
-    ? '<div class="frow"><button class="cbtn" type="button" data-apk-build="' + esc(f.job) + '">' + icon("gear", 13) + "<span>ابنِ ووقّع</span></button>" +
-      '<button class="cbtn" type="button" data-apk-dl="' + esc(f.job) + '">' + icon("download", 13) + "<span>نزّل النسخة</span></button></div>"
+  const st = f.state || "uploading";
+  const active = st === "uploading" || st === "opening";
+  const pct = Math.max(0, Math.min(100, Number(f.pct) || 0));
+  const label = FILE_STATE[st] || "";
+  const meta = [sizeText(f.size), f.files ? arNum(f.files) + " ملف" : ""].filter(Boolean).join(" · ");
+  const bar = active
+    ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
     : "";
+  const err = (st === "error" || st === "failed")
+    ? '<span class="ferr">' + esc(f.error || "الملف مش اتفتح. جرّب تاني.") + "</span>"
+    : "";
+  let acts = "";
+  if(st === "ready" && f.job){
+    acts = '<span class="facts"><button class="fbtn" type="button" data-apk-build="' + esc(f.job) + '">' + icon("gear", 15) + "ابنِ ووقّع</button></span>";
+  }else if(st === "built" && f.job){
+    acts = '<span class="facts"><button class="fbtn" type="button" data-apk-dl="' + esc(f.job) + '">' + icon("download", 15) + "نزّل النسخة</button></span>";
+  }
   return '<div class="me"><div class="bubble filebubble"><div class="filecard">' +
     '<span class="ficon">' + icon("file", 20) + "</span>" +
-    '<span class="fgrow"><span class="fname">' + esc(f.name || "") + "</span>" +
-    '<span class="fsize">' + esc(sub) + "</span></span>" +
-    '<span class="badge">' + esc(label) + "</span></div>" + acts + "</div></div>";
+    '<span class="fgrow"><span class="fname">' + esc(f.name || "ملف") + "</span>" +
+    (meta ? '<span class="fsize">' + esc(meta) + "</span>" : "") + "</span>" +
+    (label ? '<span class="badge">' + esc(label) + "</span>" : "") +
+    bar + err + "</div>" + acts + "</div></div>";
+}
+function markBuiltCard(){
+  const j = APK.apkJob();
+  const job = j && j.id;
+  if(!job) return;
+  const m = msgs.slice().reverse().find(x => x.file && x.file.job === job);
+  if(!m) return;
+  m.file.state = "built";
+  m.file.pct = 100;
+  renderThread();
 }
 
 function chatRow(m, isDraft){
@@ -788,6 +811,14 @@ function renderSettings(){
     '<button class="row" data-acc="pass"><span class="grow"><span class="t">كلمة المرور</span><span class="s">ابعت لينك تغييرها على بريدك</span></span><span class="chev">' + icon("chev", 18) + "</span></button>" +
     '<button class="row" data-acc="out"><span class="grow"><span class="t">الخروج من الحساب</span></span><span class="chev">' + icon("chev", 18) + "</span></button>";
 
+  const hasTok = !!(me && me.ghToken);
+  $("setBuild").innerHTML =
+    '<div class="row srow"><span class="grow"><span class="t">مفتاح GitHub</span><span class="s">' +
+      (hasTok ? "متسجل على حسابك — اكتب مفتاح جديد لو حبيت تبدله" : "محتاج مفتاح عشان بناء الـ APK يشتغل") +
+    "</span></span></div>" +
+    '<div class="tfield"><input class="input" id="ghTok" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="ghp_…" aria-label="مفتاح GitHub">' +
+    '<button class="btn btn-primary" id="ghTokSave" type="button">حفظ</button></div>';
+
   $("setFoot").textContent = "الصلاحيات دي بتتطبق على كل الشخصيات. صلاحية شخصية واحدة واسمها وتعليماتها تتعدل من صفحة الشخصيات.";
 }
 
@@ -833,6 +864,25 @@ $("setAccount").addEventListener("click", async ev => {
     await sendPasswordResetEmail(auth, (me && me.email) || "");
     toast("بعتنا لينك تغيير كلمة المرور على بريدك.");
   }catch(e){ toast("مش قادر أبعت اللينك. جرب تاني."); }
+});
+
+$("setBuild").addEventListener("click", async ev => {
+  const b = ev.target.closest("#ghTokSave");
+  if(!b || !uid) return;
+  const inp = $("ghTok");
+  const v = (inp.value || "").trim();
+  if(!v){ toast("اكتب المفتاح الأول."); return; }
+  b.disabled = true;
+  try{
+    APK.apkSetToken(v);
+    await setDoc(doc(db, "users", uid), { ghToken: v }, { merge: true });
+    if(!me) me = {};
+    me.ghToken = v;
+    inp.value = "";
+    renderSettings();
+    toast("اتحفظ المفتاح.");
+  }catch(e){ toast("مش قادر أحفظ. جرب تاني."); }
+  finally{ b.disabled = false; }
 });
 
 /* ===================== شيتات ===================== */
@@ -1197,7 +1247,7 @@ document.addEventListener("click", async ev => {
     toast("بيبني ويوقّع…");
     try{
       const st = await APK.apkBuild(s => { if(s && s.state) toast("البناء: " + s.state); });
-      if(st && st.state === "built") toast("النسخة جاهزة. اضغط نزّل النسخة.");
+      if(st && st.state === "built"){ markBuiltCard(); toast("النسخة جاهزة. اضغط نزّل النسخة."); }
       else toast("البناء وقف: " + ((st && st.state) || "مفيش رد"));
     }catch(e){ toast("البناء فشل."); }
     finally{ b.disabled = false; }
