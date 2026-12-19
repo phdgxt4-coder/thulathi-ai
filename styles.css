@@ -356,3 +356,7 @@ input.input::placeholder,textarea.input::placeholder{color:#8a8a8a}
 /* failure line: two lines max, tap to open the whole text */
 .ferr{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .ferr.exp{display:block;-webkit-line-clamp:unset;overflow:visible}
+
+/* build step has no real percentage: pulse the bar instead of faking one */
+.fbar.indet i{animation:fpulse 1.3s ease-in-out infinite}
+@keyframes fpulse{0%,100%{opacity:.3}50%{opacity:.8}}
