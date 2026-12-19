@@ -8,8 +8,8 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>ZYNEX</title>
-<link rel="stylesheet" href="fonts.css?v=55">
-<link rel="stylesheet" href="styles.css?v=55">
+<link rel="stylesheet" href="fonts.css?v=57">
+<link rel="stylesheet" href="styles.css?v=57">
 </head>
 <body>
 
@@ -105,6 +105,10 @@
   <div class="composer-wrap" id="composerWrap">
     <form class="composer" id="composerForm">
       <textarea class="cin" id="input" rows="1" placeholder="اكتب رسالتك…" aria-label="اكتب رسالة"></textarea>
+      <button class="rnd" id="attachBtn" type="button" aria-label="إرفاق ملف">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <input type="file" id="fileInput" hidden>
       <button class="rnd send" id="sendBtn" type="submit" aria-label="إرسال">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
       </button>
@@ -177,6 +181,6 @@
   </nav>
 </div>
 
-<script type="module" src="app.js?v=55"></script>
+<script type="module" src="app.js?v=57"></script>
 </body>
 </html>

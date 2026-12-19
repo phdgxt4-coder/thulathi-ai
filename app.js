@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=55";
+import * as L from "./logic.js?v=57";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -35,6 +35,7 @@ const SVG = {
   eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="#8a8a8a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 4l16 16"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>'
 };
 function icon(name, size){
@@ -82,6 +83,8 @@ let stick = true;
 
 const ROUTER = { id: "zynex", name: "ZYNEX", base: "https://thulathi-ai.vercel.app/v1", model: "" };
 const FAIL_LINE = "مش قادر أرد دلوقتي. جرّب تاني بعد شوية.";
+/* خدمة بناء الـAPK: بتتحدد لما تخلص. فاضية = السيرفر لسه بيتجهز. */
+const BUILD_ENDPOINT = "";
 
 const allPersonas = () => personas.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
 const enabledPersonas = () => allPersonas().filter(p => p.enabled !== false);
@@ -334,6 +337,7 @@ function renderRoomState(){
   comp.classList.toggle("disabled", off);
   $("input").disabled = off;
   $("sendBtn").disabled = off || busy;
+  $("attachBtn").disabled = off;
   $("input").placeholder = off ? "مستني الاتصال…"
     : (target === "auto" ? "اكتب رسالتك…" : "بتكلم " + personaById(target).name + "…");
   if(off) renderOffline();
@@ -580,8 +584,32 @@ function stripSpeaker(text, name){
   return t;
 }
 
+function sizeText(bytes){
+  const n = Number(bytes || 0);
+  if(!n) return "";
+  if(n < 1024 * 1024) return arNum(Math.max(1, Math.round(n / 1024))) + " كيلو";
+  return arNum((n / (1024 * 1024)).toFixed(1)) + " ميجا";
+}
+const FILE_STATE = {
+  uploading: "بيرفع…",
+  ready: "اترفع",
+  failed: "الرفع فشل، جرّب تاني",
+  unsupported: "النوع ده لسه مش مدعوم",
+  pending: "السيرفر لسه بيتجهز"
+};
+function fileRow(m){
+  const f = m.file || {};
+  const label = FILE_STATE[f.state] || FILE_STATE.pending;
+  return '<div class="me"><div class="bubble filebubble"><div class="filecard">' +
+    '<span class="ficon">' + icon("file", 20) + "</span>" +
+    '<span class="fgrow"><span class="fname">' + esc(f.name || "") + "</span>" +
+    '<span class="fsize">' + esc(sizeText(f.size)) + "</span></span>" +
+    '<span class="badge">' + esc(label) + "</span></div></div></div>";
+}
+
 function chatRow(m, isDraft){
   if(m.role === "user"){
+    if(m.file) return fileRow(m);
     return '<div class="me"><div class="bubble">' + esc(m.text || "") + "</div></div>";
   }
   const p = personaById(m.persona);
@@ -1053,6 +1081,63 @@ async function answer(personaId, text, history, userMsgId, routed){
   drafts = drafts.filter(d => d !== draft);
   renderThread();
   return { role: "assistant", persona: personaId, name: p.name, text: finalText };
+}
+
+/* ===================== إرفاق ملف ===================== */
+$("attachBtn").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", ev => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if(file) sendFile(file);
+});
+
+async function uploadApk(file){
+  if(!BUILD_ENDPOINT) return { state: "pending" };
+  try{
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    const res = await fetch(BUILD_ENDPOINT, { method: "POST", body: fd });
+    if(!res.ok) return { state: "failed" };
+    let data = null;
+    try{ data = await res.json(); }catch(e){ data = null; }
+    return { state: "ready", data: data };
+  }catch(e){
+    return { state: "failed" };
+  }
+}
+
+async function sendFile(file){
+  if(!uid || busy) return;
+  const isApk = /\.apk$/i.test(file.name) || file.type === "application/vnd.android.package-archive";
+  const meta = {
+    name: file.name,
+    size: file.size,
+    type: file.type || "",
+    apk: isApk,
+    state: isApk ? "uploading" : "unsupported"
+  };
+  const ts = Date.now();
+  msgs = msgs.concat([{ role: "user", text: "", file: meta, ts: ts }]);
+  stick = true;
+  renderRoomState(); renderThread(); scrollDown(true);
+  let ref = null;
+  try{
+    ref = await addDoc(threadCol(), { role: "user", persona: null, name: "أنا", text: "", uid: uid, ts: ts, file: meta });
+  }catch(e){
+    toast("مش قادر أرفع الملف للغرفة.");
+    return;
+  }
+  if(!isApk){
+    toast("النوع ده لسه مش مدعوم. APK بس دلوقتي.");
+    return;
+  }
+  const out = await uploadApk(file);
+  meta.state = out.state;
+  if(out.data) meta.job = out.data;
+  try{ await setDoc(doc(threadCol(), ref.id), { file: meta }, { merge: true }); }catch(e){}
+  if(out.state === "pending") toast("السيرفر لسه بيتجهز، الملف اتحفظ في الغرفة.");
+  else if(out.state === "failed") toast("الرفع فشل، جرّب تاني.");
+  else toast("الملف اترفع.");
 }
 
 /* ===================== الأحداث ===================== */
