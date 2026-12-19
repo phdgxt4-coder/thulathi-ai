@@ -275,3 +275,39 @@ export async function apkRun(call, onStep){
   }
   return "";
 }
+
+/* ---------- أزرار الكارت: ليسنر واحد جوه الموديول ---------- */
+let WIRED = false;
+export function apkWire(){
+  if(WIRED) return;
+  WIRED = true;
+  document.addEventListener("click", async ev => {
+    const t = ev.target;
+    const b = t && t.closest ? t.closest("[data-apk-build]") : null;
+    const d = t && t.closest ? t.closest("[data-apk-dl]") : null;
+    if(!b && !d) return;
+    const id = (b ? b.dataset.apkBuild : d.dataset.apkDl);
+    console.log("[apk] card button", b ? "build" : "download", "job=", id);
+    if(!id) return;
+    if(!TOKEN){ document.dispatchEvent(new CustomEvent("apk-error", { detail: { msg: "مفيش مفتاح بناء." } })); return; }
+    const keep = JOB && JOB.id === id ? JOB : null;
+    apkSetJob({ id: id, name: (keep && keep.name) || "app.apk", files: (keep && keep.files) || 0, state: "ready" });
+    if(b){
+      b.disabled = true;
+      try{
+        const st = await apkBuild(st2 => console.log("[apk] build", st2 && st2.state));
+        console.log("[apk] build done", st);
+        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: (st && st.state) || "unknown", size: (st && st.size) || 0 } }));
+      }catch(e){
+        console.log("[apk] build threw", e && e.message);
+        document.dispatchEvent(new CustomEvent("apk-built", { detail: { job: id, state: "failed", error: (e && e.message) || "" } }));
+      }finally{ b.disabled = false; }
+      return;
+    }
+    try{ await apkDownload(); console.log("[apk] download ok"); }
+    catch(e){
+      console.log("[apk] download failed", e && e.message);
+      document.dispatchEvent(new CustomEvent("apk-error", { detail: { msg: "النسخة لسه مش جاهزة — ابنِ الأول." } }));
+    }
+  });
+}

@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=66";
+import * as L from "./logic.js?v=65";
 import * as APK from "./apk.js?v=66";
 
 /* ===================== أدوات ===================== */
@@ -1263,31 +1263,32 @@ async function sendFile(file){
   }
 }
 
-/* أزرار كارت الملف */
-document.addEventListener("click", async ev => {
-  const b = ev.target.closest("[data-apk-build]");
-  const d = ev.target.closest("[data-apk-dl]");
-  if(!b && !d) return;
-  if(!APK.apkJob()){ toast("مفيش ملف مفتوح."); return; }
-  if(b){
-    b.disabled = true;
-    toast("بيبني ويوقّع…");
-    try{
-      const st = await APK.apkBuild(s => { if(s && s.state === "queued") toast("بيبني ويوقّع…"); });
-      if(st && st.state === "built"){ markBuiltCard(); toast("النسخة جاهزة. اضغط نزّل النسخة."); }
-      else if(st && st.state === "sign-error"){ markCardFailed("sign"); toast("التوقيع وقف. النسخة مش اتوقعت."); }
-      else { markCardFailed("build"); toast("البناء وقف. الكود مش اتجمع."); }
-    }catch(e){ markCardFailed("build"); toast("البناء فشل."); }
-    finally{ b.disabled = false; }
-    return;
-  }
-  if(d){
-    d.disabled = true;
-    try{ await APK.apkDownload(); toast("بدأ التنزيل."); }
-    catch(e){ toast("النسخة لسه مش جاهزة — ابنِ الأول."); }
-    finally{ d.disabled = false; }
+/* أزرار كارت الملف: الموديول هو اللي بيمسك الضغط، والصفحة بتحفظ الحالة */
+function apkCardRow(jobId){
+  return msgs.slice().reverse().find(x => x.file && x.file.job === jobId);
+}
+async function apkSaveCard(jobId, patch){
+  const row = apkCardRow(jobId);
+  if(!row || !row.id) return;
+  Object.assign(row.file, patch);
+  renderThread();
+  try{ await setDoc(doc(threadCol(), row.id), { file: row.file }, { merge: true }); }catch(e){}
+}
+document.addEventListener("apk-built", async ev => {
+  const d = ev.detail || {};
+  console.log("[zynex] apk-built", d);
+  if(d.state === "built"){
+    await apkSaveCard(d.job, { state: "built", pct: 100, bytes: d.size || 0 });
+    toast("النسخة جاهزة. اضغط نزّل النسخة.");
+  }else{
+    await apkSaveCard(d.job, { state: "failed" });
+    toast("البناء وقف: " + (d.state || "مفيش رد"));
   }
 });
+document.addEventListener("apk-error", ev => {
+  toast(((ev.detail || {}).msg) || "حصلت مشكلة.");
+});
+APK.apkWire();
 
 /* ===================== الأحداث ===================== */
 $("composerForm").addEventListener("submit", ev => { ev.preventDefault(); send(); });
