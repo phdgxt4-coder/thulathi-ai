@@ -13,7 +13,7 @@ import {
   DEFAULT_PERSONAS, personaSystemPrompt, buildMessages,
   COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
   parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=8";
+} from "./logic.js?v=9";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
@@ -715,6 +715,9 @@ function renderAdmin(){
     '<div class="savebar"><button class="btn-teal" id="savePersona" type="button">تم الحفظ</button></div>';
 
   const card = body;
+  const ta = card.querySelector('textarea[data-f="systemPrompt"]');
+  const fitTa = el => { el.style.height = "auto"; el.style.height = Math.min(Math.max(el.scrollHeight, 136), 320) + "px"; };
+  if(ta){ fitTa(ta); ta.addEventListener("input", () => fitTa(ta)); }
   card.querySelectorAll("#swatches .sw").forEach(sw => {
     sw.addEventListener("click", () => {
       card.querySelectorAll("#swatches .sw").forEach(x => x.classList.toggle("on", x === sw));
