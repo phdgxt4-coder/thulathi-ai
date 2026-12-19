@@ -8,104 +8,27 @@ import {
   onSnapshot, addDoc, updateDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import { faceSVG, BRAIN_SVG } from "./faces.js";
+import { iconSVG, hydrateIcons } from "./icons.js";
 import {
-  DEFAULT_PERSONAS, personaSystemPrompt, buildMessages,
-  COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
-  parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=9";
+  DEFAULT_PERSONAS, personaSystemPrompt, buildMessages, ask, threadToText,
+  extractNote, memoryBlock, parseTools, searchWeb, toolResultText, TOOL_HELP
+} from "./logic.js?v=10";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s)
-  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  .replace(/"/g, "&quot;");
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const arNum = n => String(n).replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
+const icon = (name, size) => iconSVG(name, size || 15);
 
-function arNum(n){
-  return String(n).replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
-}
+const ROLE = { max: "المساعد الشخصي", leo: "المبرمج", iris: "المعلمة" };
+const TONE = { max: "blue", leo: "cyan", iris: "violet" };
+const INITIAL = { max: "م", leo: "ل", iris: "إ" };
+const ROLE_ICON = { max: "sparkles", leo: "code", iris: "book" };
 
-function inlineMd(s){
-  let t = esc(s);
-  t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
-  t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-  t = t.replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>");
-  t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
-  return t;
-}
-
-function mdText(chunk){
-  const lines = chunk.split("\n");
-  let html = "", list = null, i = 0;
-  const closeList = () => { if(list){ html += "</" + list + ">"; list = null; } };
-  const isRow = t => /^\s*\|.*\|\s*$/.test(t);
-  while(i < lines.length){
-    const line = lines[i].replace(/\s+$/, "");
-    if(!line.trim()){ closeList(); i++; continue; }
-    if(isRow(line)){
-      const rows = [];
-      while(i < lines.length && isRow(lines[i].replace(/\s+$/, ""))){
-        const cells = lines[i].trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
-        const sep = cells.length && cells.every(c => /^:?-{2,}:?$/.test(c));
-        if(!sep) rows.push(cells);
-        i++;
-      }
-      closeList();
-      if(rows.length){
-        html += '<table class="md-table">' + rows.map((r, ri) =>
-          "<tr>" + r.map(c => ri === 0 ? "<th>" + inlineMd(c) + "</th>" : "<td>" + inlineMd(c) + "</td>").join("") + "</tr>"
-        ).join("") + "</table>";
-      }
-      continue;
-    }
-    const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if(h){ closeList(); const lvl = Math.min(h[1].length + 2, 6); html += "<h" + lvl + ">" + inlineMd(h[2]) + "</h" + lvl + ">"; i++; continue; }
-    if(/^(-{3,}|\*{3,})$/.test(line.trim())){ closeList(); html += "<hr>"; i++; continue; }
-    const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-    if(ul){ if(list !== "ul"){ closeList(); html += "<ul>"; list = "ul"; } html += "<li>" + inlineMd(ul[1]) + "</li>"; i++; continue; }
-    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if(ol){ if(list !== "ol"){ closeList(); html += "<ol>"; list = "ol"; } html += "<li>" + inlineMd(ol[1]) + "</li>"; i++; continue; }
-    const q = line.match(/^\s*>\s?(.*)$/);
-    if(q){ closeList(); html += "<blockquote>" + inlineMd(q[1]) + "</blockquote>"; i++; continue; }
-    closeList();
-    html += "<p>" + inlineMd(line) + "</p>";
-    i++;
-  }
-  closeList();
-  return html;
-}
-
-function codeBlockHtml(lang, code, tool){
-  const label = String(lang || "code"); const head = '<div class="cb-head"><span class="cb-lang">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</span>" +
-    (tool ? '<span class="cb-ran">✓ ran</span>' : '<button class="cb-copy" type="button">نسخ</button>') + "</div>";
-  const out = tool
-    ? '<div class="cb-out"><span class="prompt">&gt;</span>' + esc(tool.output || "(مفيش ناتج)") + "</div>"
-    : "";
-  return '<div class="codeblock">' + head + "<pre><code>" + esc(code) + "</code></pre>" + out + "</div>";
-}
-
-function mdToHtml(raw, tool){
-  const blocks = String(raw || "").split(/```/);
-  let out = "", used = false;
-  for(let i = 0; i < blocks.length; i++){
-    if(i % 2 === 1){
-      const body = blocks[i].replace(/^\n/, "");
-      const nl = body.indexOf("\n");
-      const lang = nl > -1 ? body.slice(0, nl).trim() : "";
-      const code = (nl > -1 ? body.slice(nl + 1) : body).replace(/\n$/, "");
-      let asTool = null;
-      if(tool && tool.type === "code" && !used){
-        const a = code.trim(), b = String(tool.code || "").trim();
-        if(b && (a === b || a.endsWith(b) || b.endsWith(a))){ asTool = tool; used = true; }
-      }
-      out += codeBlockHtml(lang, code, asTool);
-    }else{
-      out += mdText(blocks[i]);
-    }
-  }
-  if(tool && tool.type === "code" && !used) out += codeBlockHtml("js", tool.code || "", tool);
-  return out;
+function avatar(id, small){
+  const t = TONE[id] || "blue";
+  return '<span class="avatar avatar-' + t + (small ? " avatar-small" : "") + '">' + (INITIAL[id] || "؟") + "</span>";
 }
 
 let toastTimer = null;
@@ -115,43 +38,37 @@ function toast(msg){
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 3400);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
-function status(msg){
-  const el = $("status");
-  if(!el) return;
-  if(!msg){ el.hidden = true; el.textContent = ""; return; }
-  el.hidden = false;
-  el.textContent = msg;
-}
-function coord(msg){ const el = $("coordText"); if(el) el.textContent = msg; }
 
-/* ================= محرّك ZYNEX ================= */
-const ROUTER = {
-  id: "zynex", name: "ZYNEX", vision: false, keyless: true,
-  base: "https://thulathi-ai.vercel.app/v1", model: ""
-};
-function personaEndpoint(){ return { provider: ROUTER, base: ROUTER.base, model: "", key: "zynex" }; }
+const CODE_RE = /(كود|برمج|بايثون|جافاسكريبت|جافا|خطأ|bug|code|javascript|typescript|دالة|موقع)/i;
+const LEARN_RE = /(علّمني|علمني|اشرح|شرح|تعلم|درس|خطوة|ما معنى|ما هو|ليه|كيف يعمل|explain|learn)/i;
+
+function choosePersona(text, preferred, enabledIds){
+  if(!enabledIds.length) return null;
+  if(preferred && preferred !== "auto" && enabledIds.indexOf(preferred) >= 0) return preferred;
+  const suggested = CODE_RE.test(text) ? "leo" : (LEARN_RE.test(text) ? "iris" : "max");
+  return enabledIds.indexOf(suggested) >= 0 ? suggested : enabledIds[0];
+}
 
 /* ================= Firebase ================= */
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let uid = null;
-let me = null;
+let uid = null, me = null;
 let personas = [];
-let roomCfg = { mode: "auto", who: ["max"] };
 let msgs = [];
 let notes = [];
 let drafts = [];
-let unsubNotes = null;
-let unsubMsgs = null;
+let unsubMsgs = null, unsubNotes = null;
 let busy = false;
+let view = "room";
+let target = "auto";
+let adminSel = "max";
 let authMode = "in";
-let screen = "room";
-let memFilter = "all";
-let adminSel = null;
+
+const ROUTER = { id: "zynex", name: "ZYNEX", base: "https://thulathi-ai.vercel.app/v1", model: "" };
 
 /* ================= الدخول ================= */
 const AUTH_ERRORS = {
@@ -163,23 +80,19 @@ const AUTH_ERRORS = {
   "auth/wrong-password": "كلمة السر مش صح.",
   "auth/user-not-found": "مفيش حساب بالبريد ده.",
   "auth/too-many-requests": "محاولات كتير. استنى شوية وجرب تاني.",
-  "auth/network-request-failed": "النت قطع. جرب تاني.",
-  "auth/operation-not-allowed": "تسجيل الدخول بالبريد مش مفعّل في المشروع.",
-  "auth/unauthorized-domain": "الدومين ده مش مسموح في إعدادات Firebase Auth."
+  "auth/network-request-failed": "النت قطع. جرب تاني."
 };
-function authError(e){
-  return AUTH_ERRORS[(e && e.code) || ""] || ((e && e.message) || "حصل خطأ.");
-}
+const authError = e => AUTH_ERRORS[(e && e.code) || ""] || ((e && e.message) || "حصل خطأ.");
 
-document.querySelectorAll(".seg-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    authMode = btn.dataset.mode;
-    document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("on", b === btn));
-    $("authBtn").textContent = authMode === "in" ? "ادخل الغرفة" : "اعمل الحساب";
-    $("pass").autocomplete = authMode === "in" ? "current-password" : "new-password";
-    $("authErr").textContent = "";
-  });
-});
+function setAuthMode(mode){
+  authMode = mode;
+  $("authBtnText").textContent = mode === "in" ? "ادخل الغرفة" : "اعمل الحساب";
+  $("modeHint").textContent = mode === "in" ? "مستخدم جديد؟" : "عندك حساب؟";
+  $("modeBtn").innerHTML = (mode === "in" ? "أنشئ حسابك" : "ادخل من هنا") + " " + icon("chevron-left", 13);
+  $("pass").autocomplete = mode === "in" ? "current-password" : "new-password";
+  $("authErr").textContent = "";
+}
+$("modeBtn").addEventListener("click", () => setAuthMode(authMode === "in" ? "up" : "in"));
 
 $("authForm").addEventListener("submit", async ev => {
   ev.preventDefault();
@@ -192,9 +105,7 @@ $("authForm").addEventListener("submit", async ev => {
       await signInWithEmailAndPassword(auth, email, pass);
     }else{
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
-      await setDoc(doc(db, "users", cred.user.uid), {
-        email: email, role: "user", disabled: false, createdAt: Date.now()
-      });
+      await setDoc(doc(db, "users", cred.user.uid), { email, role: "user", disabled: false, createdAt: Date.now() });
     }
   }catch(e){
     $("authErr").textContent = authError(e);
@@ -205,457 +116,473 @@ $("authForm").addEventListener("submit", async ev => {
 
 $("forgotBtn").addEventListener("click", async () => {
   const email = ($("email").value || "").trim();
-  if(!email){ $("authErr").textContent = "اكتب بريدك الأول، وبعدها دوس استرجعها."; return; }
+  if(!email){ $("authErr").textContent = "اكتب بريدك الأول."; return; }
   try{
     await sendPasswordResetEmail(auth, email);
     $("authErr").textContent = "";
     toast("بعتنا لينك استرجاع على " + email);
-  }catch(e){
-    $("authErr").textContent = authError(e);
-  }
+  }catch(e){ $("authErr").textContent = authError(e); }
 });
 
 onAuthStateChanged(auth, async user => {
   if(!user){
-    uid = null; me = null; personas = []; msgs = []; drafts = []; notes = [];
+    uid = null; me = null; personas = []; msgs = []; notes = []; drafts = [];
     if(unsubMsgs){ unsubMsgs(); unsubMsgs = null; }
     if(unsubNotes){ unsubNotes(); unsubNotes = null; }
     $("appView").hidden = true;
-    $("authView").hidden = false;
-    closeSheets();
+    $("loginView").hidden = false;
     return;
   }
   uid = user.uid;
   try{
     let snap = await getDoc(doc(db, "users", uid));
     if(!snap.exists()){
-      await setDoc(doc(db, "users", uid), {
-        email: user.email || "", role: "user", disabled: false, createdAt: Date.now()
-      });
+      await setDoc(doc(db, "users", uid), { email: user.email || "", role: "user", disabled: false, createdAt: Date.now() });
       snap = await getDoc(doc(db, "users", uid));
     }
     me = snap.data() || {};
   }catch(e){
-    $("authView").hidden = false;
-    $("appView").hidden = true;
-    $("authErr").textContent = "مش قادر أقرا حسابك: " + ((e && e.message) || "خطأ") + " — تأكد إن قواعد Firestore اتنشرت.";
+    $("loginView").hidden = false; $("appView").hidden = true;
+    $("authErr").textContent = "مش قادر أقرا حسابك: " + ((e && e.message) || "خطأ");
     return;
   }
   if(me.disabled === true){
-    $("authView").hidden = false;
-    $("appView").hidden = true;
+    $("loginView").hidden = false; $("appView").hidden = true;
     $("authErr").textContent = "حسابك متوقف. كلم الأدمن.";
     await signOut(auth);
     return;
   }
-  $("authView").hidden = true;
+  $("loginView").hidden = true;
   $("appView").hidden = false;
   await boot();
 });
 
-/* ================= التحميل ================= */
+/* ================= الإقلاع ================= */
 async function boot(){
-  const ab = $("accountBtn");
-  if(ab && !ab.innerHTML) ab.innerHTML = BRAIN_SVG;
   await loadPersonas();
-  await loadConfig();
-  renderLoginFaces();
-  renderTabs();
-  setScreen("room");
+  $("profileName").textContent = (me && me.email) || "حسابي";
+  $("accountName").textContent = (me && me.role === "admin") ? "أدمن" : "حسابي";
+  renderNav();
+  renderTeam();
+  setView("room");
   watchThread();
   watchMemory();
-}
-
-function renderLoginFaces(){
-  const box = $("loginFaces");
-  if(!box || box.dataset.done) return;
-  const list = DEFAULT_PERSONAS;
-  box.innerHTML = list.map(p => faceSVG(p.face || p.id, p.color, 46)).join("");
-  box.dataset.done = "1";
 }
 
 async function loadPersonas(){
   try{
     const snap = await getDocs(query(collection(db, "personas"), orderBy("order")));
     personas = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
-  }catch(e){
-    personas = [];
-  }
-  renderHeaderFaces();
-  const sub = $("headSub");
-  if(sub) sub.textContent = arNum(enabledPersonas().length) + " شخصيات متصلة الآن";
+  }catch(e){ personas = []; }
+  if(!personas.length) personas = DEFAULT_PERSONAS.map(p => Object.assign({}, p));
 }
 
-async function loadConfig(){
-  try{
-    const snap = await getDoc(doc(db, "config", "app"));
-    const cfg = snap.exists() ? snap.data() : {};
-    if(cfg.room && cfg.room.mode) roomCfg = { mode: cfg.room.mode, who: cfg.room.who || ["max"] };
-  }catch(e){ /* الافتراضي */ }
-}
+const allPersonas = () => personas.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+const enabledPersonas = () => allPersonas().filter(p => p.enabled !== false);
+const personaById = id => personas.find(p => p.id === id) || DEFAULT_PERSONAS.find(p => p.id === id) || { id, name: id };
+const isAdmin = () => !!(me && me.role === "admin");
 
-function enabledPersonas(){
-  const list = personas.length ? personas : DEFAULT_PERSONAS;
-  return list.filter(p => p.enabled !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
-}
-function allPersonas(){
-  return (personas.length ? personas : DEFAULT_PERSONAS).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
-}
-function personaById(id){
-  return personas.find(p => p.id === id) || DEFAULT_PERSONAS.find(p => p.id === id) || { id, name: id, color: "#38bdf8" };
-}
-
-function renderHeaderFaces(){
-  const box = $("headFaces");
-  if(!box) return;
-  box.innerHTML = enabledPersonas().map(p => faceSVG(p.face || p.id, p.color || "#38bdf8", 36)).join("");
-}
-
-function renderTabs(){
-  const admin = !!(me && me.role === "admin");
-  const tab = $("adminTab");
-  if(tab) tab.hidden = !admin;
-  const bar = $("tabbar");
-  if(bar) bar.classList.toggle("two", !admin);
-}
-
-/* ================= الشاشات ================= */
-function setScreen(name){
-  if(name === "admin" && !(me && me.role === "admin")) name = "room";
-  screen = name;
-  ["room", "memory", "admin"].forEach(k => {
-    const el = $("screen-" + k);
-    if(el) el.hidden = k !== name;
+/* ================= التنقل ================= */
+function setView(next){
+  if(next === "admin" && !isAdmin()) next = "room";
+  view = next;
+  ["room", "memory", "admin"].forEach(k => { $("page" + k.charAt(0).toUpperCase() + k.slice(1)).hidden = k !== next; });
+  document.querySelectorAll("[data-nav]").forEach(b => {
+    b.classList.toggle("nav-active", b.classList.contains("nav-button") && b.dataset.nav === next);
+    b.classList.toggle("mobile-nav-active", b.classList.contains("mobile-nav-item") && b.dataset.nav === next);
   });
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.screen === name));
-  if(name === "memory") renderMemory();
-  if(name === "admin") renderAdmin();
-  if(name === "room") scrollDown(true);
+  $("crumb").textContent = next === "room" ? "الغرفة المشتركة" : next === "memory" ? "ذاكرة الفريق" : "لوحة الإدارة";
+  closeSidebar();
+  if(next === "memory") renderMemory();
+  if(next === "admin") renderAdmin();
+  if(next === "room") scrollDown(true);
 }
-document.querySelectorAll(".tab").forEach(t => {
-  t.addEventListener("click", () => setScreen(t.dataset.screen));
+
+document.addEventListener("click", ev => {
+  const nav = ev.target.closest("[data-nav]");
+  if(nav){ setView(nav.dataset.nav); }
 });
+
+function openSidebar(){ $("sidebar").classList.add("sidebar-open"); $("sidebarBackdrop").hidden = false; }
+function closeSidebar(){ $("sidebar").classList.remove("sidebar-open"); $("sidebarBackdrop").hidden = true; }
+$("menuBtn").addEventListener("click", openSidebar);
+$("sidebarClose").addEventListener("click", closeSidebar);
+$("sidebarBackdrop").addEventListener("click", closeSidebar);
+$("mobAccount").addEventListener("click", openAccount);
+
+/* ================= الحساب ================= */
+function openAccount(){
+  const role = isAdmin() ? "أدمن" : "مستخدم";
+  const box = document.createElement("div");
+  box.className = "account-sheet";
+  box.innerHTML = '<div class="account-card">' +
+    '<div class="account-head"><b>حسابك</b><button class="icon-button" data-close>' + icon("x", 16) + "</button></div>" +
+    '<div class="account-email">' + esc((me && me.email) || "") + ' <span class="count-chip">' + role + "</span></div>" +
+    '<button class="primary-button" id="exportBtn" type="button">تصدير المحادثة</button>' +
+    '<button class="primary-button account-logout" id="logoutBtn" type="button">خروج</button>' +
+    "</div>";
+  document.body.appendChild(box);
+  box.addEventListener("click", ev => { if(ev.target === box) box.remove(); });
+  box.querySelector("[data-close]").addEventListener("click", () => box.remove());
+  box.querySelector("#logoutBtn").addEventListener("click", () => { box.remove(); signOut(auth); });
+  box.querySelector("#exportBtn").addEventListener("click", () => { exportThread(); box.remove(); });
+}
+$("accountBtn").addEventListener("click", openAccount);
+$("profileRow").addEventListener("click", openAccount);
+$("notifyBtn").addEventListener("click", () => toast("مفيش إشعارات جديدة."));
+
+function exportThread(){
+  const txt = threadToText(msgs, allPersonas()) || "الغرفة فاضية.";
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "zynex-" + new Date().toISOString().slice(0, 10) + ".txt";
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* ================= الرسم ================= */
+function renderNav(){
+  $("navAdmin").hidden = !isAdmin();
+  $("mobAdmin").hidden = !isAdmin();
+  $("navRoomCount").textContent = arNum(msgs.length ? Math.ceil(msgs.length / 2) : 0);
+  $("navMemCount").textContent = arNum(notes.length);
+}
+
+function renderTeam(){
+  const list = allPersonas();
+  $("teamList").innerHTML = list.map(p =>
+    '<button class="team-person" data-pick="' + p.id + '">' + avatar(p.id, true) +
+      '<span class="team-name">' + esc(p.name) + "<small>" + esc(p.specialty || ROLE[p.id] || "") + "</small></span>" +
+      '<span class="presence ' + (p.enabled === false ? "offline" : "online") + '"></span></button>'
+  ).join("");
+  $("teamList").querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
+    target = b.dataset.pick;
+    setView("room");
+    renderRoute();
+  }));
+
+  $("personaCards").innerHTML = list.map(p => {
+    const tone = TONE[p.id] || "blue";
+    return '<button class="persona-card persona-' + tone + (p.enabled === false ? " persona-muted" : "") +
+      (target === p.id ? " persona-selected" : "") + '" data-pick="' + p.id + '">' + avatar(p.id) +
+      '<span class="persona-card-copy"><b>' + esc(p.name) + ' <i class="presence ' + (p.enabled === false ? "offline" : "online") + '"></i></b>' +
+      "<small>" + esc(p.specialty || ROLE[p.id] || "") + "</small></span>" +
+      '<span class="persona-select-mark">' + (target === p.id ? icon("check", 13) : icon("chevron-left", 14)) + "</span></button>";
+  }).join("");
+  $("personaCards").querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
+    const id = b.dataset.pick;
+    const p = personaById(id);
+    if(p.enabled === false){ toast("الشخصية دي متوقفة."); return; }
+    target = target === id ? "auto" : id;
+    renderTeam();
+    renderRoute();
+  }));
+
+  $("miniRoster").innerHTML = list.map(p =>
+    '<div class="mini-person">' + avatar(p.id, true) + "<div><b>" + esc(p.name) + "</b><small>" +
+      esc(p.specialty || ROLE[p.id] || "") + "</small></div><span class=\"presence " + (p.enabled === false ? "offline" : "online") + '"></span></div>'
+  ).join("");
+
+  $("memTags").innerHTML = notes.slice(0, 3).map(n => "<span>" + esc(n.category || tagOf(n.text)) + "</span>").join("") ||
+    "<span>لسه فاضية</span>";
+  renderNav();
+}
+
+function renderRoute(){
+  const t = $("routeText");
+  if(!t) return;
+  if(target === "auto"){ t.textContent = "المنسّق الذكي"; return; }
+  const p = personaById(target);
+  t.textContent = "موجّه إلى " + (p.name || target);
+}
 
 /* ================= المحادثة ================= */
 function threadCol(){ return collection(db, "users", uid, "threads", "main", "messages"); }
 function memoryCol(){ return collection(db, "users", uid, "memory"); }
-
-function watchMemory(){
-  if(unsubNotes) unsubNotes();
-  unsubNotes = onSnapshot(query(memoryCol(), orderBy("ts", "desc"), limit(80)), snap => {
-    notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
-    if(screen === "memory") renderMemory();
-    if(screen === "admin") renderAdmin();
-  }, () => { notes = []; });
-}
 
 function watchThread(){
   if(unsubMsgs) unsubMsgs();
   unsubMsgs = onSnapshot(query(threadCol(), orderBy("ts")), snap => {
     msgs = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     drafts = drafts.filter(d => !(d.persistedId && msgs.some(m => m.id === d.persistedId)));
-    render();
-  }, err => {
-    toast("مش قادر أقرا المحادثة: " + (err.message || ""));
-  });
+    renderMessages();
+    renderNav();
+  }, err => toast("مش قادر أقرا المحادثة: " + (err.message || "")));
 }
 
-function bubbleNode(m, isDraft){
-  const wrap = document.createElement("div");
-  const mine = m.role === "user";
-  wrap.className = "msg " + (mine ? "user" : "ai");
-  if(!mine){
-    const p = personaById(m.persona);
-    const pc = m.color || p.color || "#38bdf8";
-    wrap.style.setProperty("--pc", pc);
-    const head = document.createElement("div");
-    head.className = "msg-head";
-    head.innerHTML = faceSVG(p.face || p.id, pc, 44) +
-      '<div class="msg-who"><b style="color:' + esc(pc) + '">' + esc(m.name || p.name) + "</b>" +
-      "<span>" + esc(p.specialty || "") + "</span></div>";
-    wrap.appendChild(head);
+function watchMemory(){
+  if(unsubNotes) unsubNotes();
+  unsubNotes = onSnapshot(query(memoryCol(), orderBy("ts", "desc"), limit(120)), snap => {
+    notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+    renderMemory();
+    renderTeam();
+  }, () => { notes = []; });
+}
+
+function inlineMd(s){
+  let t = esc(s);
+  t = t.replace(/`([^`]+)`/g, '<span class="inline-code">$1</span>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  return t;
+}
+
+function codeBlockHtml(lang, code, tool){
+  const label = String(lang || "code");
+  const head = '<div class="code-head"><span class="code-lang">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</span>" +
+    (tool ? '<span class="code-ran">✓ ran</span>' : '<button class="code-copy" type="button" data-copy>نسخ</button>') + "</div>";
+  const out = tool ? '<div class="code-out"><span>&gt;</span>' + esc(tool.output || "(مفيش ناتج)") + "</div>" : "";
+  return '<div class="code-wrap">' + head + '<pre class="code-block"><code>' + esc(code) + "</code></pre>" + out + "</div>";
+}
+
+function bodyHtml(text, tool){
+  const parts = String(text || "").split(/```/);
+  let html = "", used = false;
+  for(let i = 0; i < parts.length; i++){
+    if(i % 2 === 1){
+      const raw = parts[i].replace(/^\n/, "");
+      const nl = raw.indexOf("\n");
+      const lang = nl > -1 ? raw.slice(0, nl).trim() : "";
+      const code = (nl > -1 ? raw.slice(nl + 1) : raw).replace(/\n$/, "");
+      let asTool = null;
+      if(tool && tool.type === "code" && !used){
+        const a = code.trim(), b = String(tool.code || "").trim();
+        if(b && (a === b || a.endsWith(b) || b.endsWith(a))){ asTool = tool; used = true; }
+      }
+      html += codeBlockHtml(lang, code, asTool);
+    }else if(parts[i].trim()){
+      html += '<span class="message-text">' + inlineMd(parts[i].replace(/^\n+|\n+$/g, "")) + "</span>";
+    }
   }
-  const b = document.createElement("div");
-  b.className = "bubble";
-  if(m.tool && m.tool.type === "search"){
-    const chip = document.createElement("div");
-    chip.className = "tool-chip";
-    chip.textContent = "🔎 بحث: " + (m.tool.query || "");
-    b.appendChild(chip);
+  if(tool && tool.type === "code" && !used) html += codeBlockHtml("js", tool.code || "", tool);
+  return html;
+}
+
+function timeOf(ts){
+  return new Intl.DateTimeFormat("ar-EG", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(Number(ts) || Date.now()));
+}
+
+function chatRow(m, isDraft){
+  if(m.role === "user"){
+    return '<div class="chat-row user-row"><div class="user-message-content">' +
+      '<div class="user-message-bubble">' + esc(m.text || "") + "</div>" +
+      '<div class="message-meta">أنت <span>·</span> ' + timeOf(m.ts) + "</div></div>" +
+      '<span class="user-avatar">' + icon("user", 15) + "</span></div>";
   }
-  if(isDraft && !m.text){
-    b.insertAdjacentHTML("beforeend", '<span class="typing"><i></i><i></i><i></i></span>');
-  }else{
-    b.insertAdjacentHTML("beforeend", mdToHtml(m.text, m.tool));
-  }
-  wrap.appendChild(b);
-  wrap._body = b;
-  return wrap;
+  const p = personaById(m.persona);
+  const id = m.persona;
+  const tone = TONE[id] || "blue";
+  const name = m.name || p.name || id;
+  const body = isDraft && !m.text
+    ? '<div class="typing-bubble"><span></span><span></span><span></span></div>'
+    : bodyHtml(m.text, m.tool);
+  return '<div class="chat-row assistant-row">' + avatar(id, true) +
+    '<div class="assistant-message-content"><div class="assistant-message-head"><b>' + esc(name) + "</b>" +
+      '<span class="role-label role-' + tone + '">' + icon(ROLE_ICON[id] || "sparkles", 11) + " " + esc(p.specialty || ROLE[id] || "") + "</span>" +
+      (m.routed ? '<span class="routed-label">' + icon("wand", 11) + " اختاره المنسّق</span>" : "") +
+    '</div><div class="assistant-message-bubble">' + body + "</div>" +
+    '<div class="message-meta">' + timeOf(m.ts) + ' <span>·</span> <button class="meta-star" type="button">' + icon("star", 12) + " مفيد</button></div></div></div>";
 }
 
 let stick = true;
-function nearBottom(){
-  const chat = $("chat");
-  return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90;
-}
 function scrollDown(force){
-  const chat = $("chat");
-  if(chat && (force || stick)) chat.scrollTop = chat.scrollHeight;
+  const box = $("messages");
+  if(box && (force || stick)) box.scrollTop = box.scrollHeight;
 }
 
-const SUGGESTIONS = [
-  "اشرحلي إزاي بيشتغل الAPI",
-  "اكتبلي كود يرتّب قايمة",
-  "رتبلي يومي"
-];
-function renderSuggestions(){
-  const box = $("suggest");
+function renderMessages(){
+  const box = $("messages");
   if(!box) return;
-  box.innerHTML = SUGGESTIONS.map(s => '<button class="schip" type="button">' + esc(s) + "</button>").join("");
-  box.querySelectorAll(".schip").forEach(b => {
-    b.addEventListener("click", () => {
-      $("input").value = b.textContent;
-      autosize($("input"));
-      send();
-    });
-  });
-}
-
-function render(){
-  const chat = $("chat");
-  if(!chat) return;
-  const atBottom = nearBottom();
-  chat.innerHTML = "";
-  if(!msgs.length && !drafts.length){
-    const e = document.createElement("div");
-    e.className = "empty";
-    e.innerHTML = "<b>الغرفة فاضية.</b><br>اكتب أي حاجة: سؤال برمجة، شرح درس، أو تنظيم شغل.<br>المنسّق بيختار مين يرد حسب التخصص.";
-    chat.appendChild(e);
-    renderSuggestions();
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  const all = msgs.concat(drafts);
+  if(!all.length){
+    box.innerHTML = '<div class="empty-chat"><div class="empty-orbit">' + icon("brain", 29) + "</div>" +
+      "<h3>ابدأ من أي فكرة.</h3><p>اسأل سؤالًا، شارك كودًا، أو اطلب شرحًا — والفريق هيتولى الباقي.</p>" +
+      '<div class="starter-prompts">' +
+      '<button data-fill="رتّب لي أولوياتي لهذا الأسبوع">رتّب لي أولوياتي ' + icon("chevron-left", 14) + "</button>" +
+      '<button data-fill="اشرح لي فكرة الذكاء الاصطناعي خطوة بخطوة">اشرح لي فكرة ' + icon("chevron-left", 14) + "</button>" +
+      '<button data-fill="ساعدني في تصحيح هذا الكود">ساعدني في كود ' + icon("chevron-left", 14) + "</button></div></div>";
+    box.querySelectorAll("[data-fill]").forEach(b => b.addEventListener("click", () => {
+      $("input").value = b.dataset.fill;
+      $("input").focus();
+    }));
     return;
   }
-  msgs.concat(drafts).forEach(m => {
-    const node = bubbleNode(m, !!m.__draft);
-    if(m.__draft) m.__node = node;
-    chat.appendChild(node);
-  });
-  renderSuggestions();
-  if(atBottom) chat.scrollTop = chat.scrollHeight;
+  box.innerHTML = all.map(m => chatRow(m, !!m.__draft)).join("");
+  box.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", () => {
+    const code = btn.closest(".code-wrap").querySelector("code");
+    if(!code) return;
+    navigator.clipboard.writeText(code.innerText).then(() => toast("اتنسخ.")).catch(() => toast("مش قادر أنسخ."));
+  }));
+  box.querySelectorAll(".meta-star").forEach(b => b.addEventListener("click", () => toast("شكرًا، سجّلنا إن الرد مفيد.")));
+  if(near) box.scrollTop = box.scrollHeight;
 }
 
 function updateDraft(d){
-  if(!d.__node) return;
-  d.__node._body.innerHTML = mdToHtml(d.text, null);
-  scrollDown(false);
+  const box = $("messages");
+  if(!box || !d.__index) return;
+  const rows = box.querySelectorAll(".chat-row");
+  const row = rows[d.__index];
+  if(!row) return;
+  const body = row.querySelector(".assistant-message-bubble");
+  if(body) body.innerHTML = bodyHtml(d.text, d.tool);
+  if(stick) box.scrollTop = box.scrollHeight;
 }
 
-/* ================= أدوات ================= */
-function runJS(code, timeoutMs){
-  return new Promise(resolve => {
-    const src = "onmessage=function(e){var out=[];function log(){var a=[].slice.call(arguments).map(function(x){try{return typeof x==='object'?JSON.stringify(x):String(x)}catch(_){return String(x)}});out.push(a.join(' '))}console.log=log;console.info=log;console.error=log;var r;try{r=eval(e.data)}catch(err){out.push('خطأ: '+(err&&err.message))}if(r!==undefined)out.push('الناتج: '+String(r));postMessage(out.join('\\n'))};";
-    const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-    const w = new Worker(url);
-    const t = setTimeout(() => { try{ w.terminate(); }catch(e){} resolve({ ok:false, output:"الوقت خلص (٣ ثواني) والكود اتوقف." }); }, timeoutMs || 3000);
-    w.onmessage = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok:true, output:String(e.data || "") }); };
-    w.onerror = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok:false, output:"خطأ: " + (e.message || "الكود ماشتغلش") }); };
-    w.postMessage(code);
-  });
-}
-
-async function runTool(call){
-  if(call.type === "search"){
-    const results = await searchWeb(call.query);
-    return { type: "search", query: call.query, results };
-  }
-  const r = await runJS(call.code);
-  return { type: "code", code: call.code, output: r.output };
-}
-
-
-/* ملاحظات بأشكال تانية غير العلامة الرسمية */
+/* ================= الإرسال ================= */
 function looseNotes(text){
-  const notes = [];
-  const keep = [];
-  const lines = String(text || "").split("\n");
-  for(const line of lines){
+  const out = [], keep = [];
+  String(text || "").split("\n").forEach(line => {
     const m = line.match(/^\s*(?:[-*•]\s*)?(?:ملاحظة|ملحوظة|note)\s*[:：]\s*(.+)$/i);
-    if(m && m[1] && m[1].trim().length >= 8){
-      notes.push(m[1].trim().slice(0, 400));
-      continue;
-    }
-    const m2 = line.match(/^\s*\[\[\s*(?:ملاحظة|ملحوظة)\s*\]\]\s*(.+)$/);
-    if(m2 && m2[1] && m2[1].trim().length >= 8){
-      notes.push(m2[1].trim().slice(0, 400));
-      continue;
-    }
+    if(m && m[1] && m[1].trim().length >= 8){ out.push(m[1].trim().slice(0, 400)); return; }
     keep.push(line);
-  }
-  return { text: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), notes };
+  });
+  return { text: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), notes: out };
 }
+const JUNK_NOTE = /^(تم\s|أضفت|اضفت|قمت|سأقوم|هذا الرد|هذه الإجابة|تم توفير|تم تشغيل|تم إنشاء|تم تقديم)/;
 
-/* لو الشخصية مسموح لها تشغيل كود وما طلبتش الأداة، نشغّل أول بلوك كود بنفسها */
 function firstJsBlock(text){
   const m = String(text || "").match(/```(js|javascript)\s*\n([\s\S]*?)```/i);
   return m ? String(m[2] || "").trim() : "";
 }
 
-/* ================= الإرسال ================= */
-const CODE_RE = /كود|برمج|برمجة|دالة|فانكشن|function|javascript|java\b|python|c\+\+|html|css|api|خطأ|ايرور|error|bug|قاعدة بيانات|database|react|sql|سكربت|script|تست|test/i;
-const TEACH_RE = /اشرح|شرح|يعني إيه|معنى|درس|أفهم|افهم|مفهوم|ذاكر|امتحان|مثال محلول|ازاي بيشتغل|إزاي بيشتغل|اتعلم|تعلم|بتشتغل إزاي/i;
-
-function guessSpeakers(text, ids){
-  const t = String(text || "");
-  const out = [];
-  if(CODE_RE.test(t) && ids.indexOf("leo") >= 0) out.push("leo");
-  if(TEACH_RE.test(t) && ids.indexOf("iris") >= 0) out.push("iris");
-  if(!out.length && ids.indexOf("max") >= 0) out.push("max");
-  if(!out.length) out.push(ids[0]);
-  return out.slice(0, 2);
-}
-
-async function chooseSpeakers(text){
-  const ids = enabledPersonas().map(p => p.id);
-  if(!ids.length) return [];
-  if(roomCfg.mode === "all") return ids;
-  if(roomCfg.mode === "fixed"){
-    const picked = (roomCfg.who || []).filter(id => ids.indexOf(id) >= 0);
-    return picked.length ? picked : [ids[0]];
-  }
-  /* المنسّق: التخصص أولًا (كود ← ليو، شرح ← إيريس، غير كده ← ماكس)، وسريع من غير طلب زيادة */
-  return guessSpeakers(text, ids);
+function runJS(code, timeoutMs){
+  return new Promise(resolve => {
+    const src = "onmessage=function(e){var out=[];function log(){var a=[].slice.call(arguments).map(function(x){try{return typeof x==='object'?JSON.stringify(x):String(x)}catch(_){return String(x)}});out.push(a.join(' '))}console.log=log;console.info=log;console.error=log;var r;try{r=eval(e.data)}catch(err){out.push('خطأ: '+(err&&err.message))}if(r!==undefined)out.push('الناتج: '+String(r));postMessage(out.join('\\n'))};";
+    const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    const w = new Worker(url);
+    const t = setTimeout(() => { try{ w.terminate(); }catch(e){} resolve({ ok: false, output: "الوقت خلص (٣ ثواني)." }); }, timeoutMs || 3000);
+    w.onmessage = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok: true, output: String(e.data || "") }); };
+    w.onerror = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok: false, output: "خطأ: " + (e.message || "الكود ماشتغلش") }); };
+    w.postMessage(code);
+  });
 }
 
 async function send(){
   const input = $("input");
   const text = input.value.trim();
   if(!text || busy) return;
+  const list = enabledPersonas();
+  if(!list.length){ toast("فعّل شخصية واحدة على الأقل من لوحة الإدارة."); return; }
+  const speaker = choosePersona(text, target, list.map(p => p.id));
+  if(!speaker){ toast("مفيش شخصية مفعّلة."); return; }
+
   busy = true;
   $("sendBtn").disabled = true;
   input.value = "";
-  autosize(input);
-  const history = msgs.slice();
-  history.push({ role: "user", persona: null, name: "أنا", text });
+  const userMsg = { role: "user", text, ts: Date.now() };
+  msgs = msgs.concat([userMsg]);
+  stick = true;
+  renderMessages();
 
   try{
-    const ref = await addDoc(threadCol(), { role: "user", persona: null, name: "أنا", text, uid, ts: Date.now() });
-    history[history.length - 1].id = ref.id;
-
-    coord("بشوف مين يرد…");
-    status("المنسّق بيشوف مين يرد…");
-    const who = await chooseSpeakers(text);
-    const names = who.map(id => personaById(id).name).join(" و ");
-    coord(names ? "الرد من " + names : "جاهز — اكتب، وأنا أختار مين يرد");
-
-    for(const id of who){
-      const p = personaById(id);
-      const ep = personaEndpoint();
-      const draft = { persona: p.id, name: p.name, color: p.color, text: "", __draft: true };
-      drafts.push(draft);
-      stick = true;
-      render();
-      status(p.name + " بيكتب…");
-
-      const toolsOn = (p.allowSearch === true) || (p.allowCode === true);
-      const sysPrompt = personaSystemPrompt(p, enabledPersonas()) + memoryBlock(notes, 12, 1200) + (toolsOn ? TOOL_HELP : "");
-      const apiMsgs = buildMessages(sysPrompt, history, { group: true, selfId: p.id, window: 24 });
-      let out;
-      try{
-        out = await ask(ep.provider, ep.key, apiMsgs, t => { draft.text = t; updateDraft(draft); },
-          { base: ep.base, model: ep.model, temperature: 0.5 });
-      }catch(e){
-        const why = (e && e.message) ? e.message : "حصل خطأ.";
-        draft.text = "⚠️ " + why;
-        updateDraft(draft);
-        toast(why);
-        status("");
-        await new Promise(r => setTimeout(r, 600));
-        render();
-        continue;
-      }
-
-      let toolInfo = null;
-      const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
-      try{ window.__zx = { id: p.id, allowCode: p.allowCode, allowSearch: p.allowSearch, calls: first.calls.length, fence: firstJsBlock(out.text || "").length }; }catch(e){}
-      if(!first.calls.length && p.allowCode !== false){
-        const autoCode = firstJsBlock(out.text || "");
-        if(autoCode){
-          status("بيشغّل الكود…");
-          const r = await runJS(autoCode);
-          toolInfo = { type: "code", code: autoCode, output: r.output };
-        }
-      }
-      if(first.calls.length){
-        status("بينفّذ الأداة…");
-        toolInfo = await runTool(first.calls[0]);
-        const toolMsgs = apiMsgs.concat([
-          { role: "assistant", content: out.text || "" },
-          { role: "user", content: toolResultText(toolInfo) }
-        ]);
-        out = await ask(ep.provider, ep.key, toolMsgs, t => { draft.text = t; updateDraft(draft); },
-          { base: ep.base, model: ep.model, temperature: 0.4 });
-      }
-
-      const parsedNote = extractNote(out.text || "");
-      const loose = looseNotes(parsedNote.text || "");
-      for(const n of loose.notes) parsedNote.notes.push(n);
-      let finalText = loose.text;
-      if(!finalText) finalText = "(مردتش بحاجة)";
-      if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
-      const JUNK = /^(تم\s|أضفت|اضفت|قمت|سأقوم|هذا الرد|هذه الإجابة|تم توفير|تم تشغيل|تم إنشاء|تم تقديم)/;
-      const seen = {};
-      notes.forEach(x => { seen[String(x.text || "").trim()] = 1; });
-      for(const n of parsedNote.notes){
-        const clean = String(n || "").trim();
-        if(!clean || JUNK.test(clean) || seen[clean]) continue;
-        seen[clean] = 1;
-        try{
-          await addDoc(memoryCol(), { text: clean, name: p.name, persona: p.id, ts: Date.now(), uid });
-        }catch(e){ /* لو القواعد رفضت منسجلهاش */ }
-      }
-      draft.text = finalText;
-      updateDraft(draft);
-      const replyId = ref.id + "_" + p.id;
-      const docData = {
-        role: "assistant", persona: p.id, name: p.name, color: p.color, text: finalText, uid, ts: Date.now()
-      };
-      if(toolInfo) docData.tool = toolInfo;
-      await setDoc(doc(threadCol(), replyId), docData);
-      drafts = drafts.filter(d => d !== draft);
-      render();
-      history.push({ role: "assistant", persona: p.id, name: p.name, text: finalText });
-    }
+    const ref = await addDoc(threadCol(), { role: "user", persona: null, name: "أنا", text, uid, ts: userMsg.ts });
+    const history = msgs.map(m => ({ role: m.role, persona: m.persona, name: m.name, text: m.text }));
+    await answer(speaker, text, history, ref.id);
   }catch(e){
     toast((e && e.message) || "حصل خطأ في الإرسال.");
   }finally{
     busy = false;
     $("sendBtn").disabled = false;
-    status("");
-    coord("جاهز — اكتب، وأنا أختار مين يرد");
-    render();
+    renderMessages();
+    renderNav();
   }
 }
 
-function autosize(el){
-  el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 120) + "px";
+async function answer(personaId, text, history, userMsgId){
+  const p = personaById(personaId);
+  const draft = { persona: personaId, name: p.name, color: p.color, text: "", __draft: true, routed: target === "auto", ts: Date.now() };
+  drafts.push(draft);
+  renderMessages();
+  draft.__index = msgs.length;
+
+  const toolsOn = p.allowSearch === true || p.allowCode === true;
+  const mem = p.allowMemory === false ? "" : memoryBlock(notes, 12, 1200);
+  const sys = personaSystemPrompt(p, enabledPersonas()) + mem + (toolsOn ? TOOL_HELP : "");
+  const apiMsgs = buildMessages(sys, history, { group: true, selfId: personaId, window: 24 });
+
+  let out;
+  try{
+    out = await ask(ROUTER, "zynex", apiMsgs, t => { draft.text = t; updateDraft(draft); },
+      { base: ROUTER.base, model: "", temperature: 0.5 });
+  }catch(e){
+    draft.text = "⚠️ " + ((e && e.message) || "حصل خطأ.");
+    updateDraft(draft);
+    toast((e && e.message) || "حصل خطأ.");
+    return;
+  }
+
+  let toolInfo = null;
+  const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
+  if(!first.calls.length && p.allowCode !== false){
+    const auto = firstJsBlock(out.text || "");
+    if(auto){
+      const r = await runJS(auto);
+      toolInfo = { type: "code", code: auto, output: r.output };
+    }
+  }
+  if(first.calls.length){
+    if(first.calls[0].type === "search"){
+      const results = await searchWeb(first.calls[0].query);
+      toolInfo = { type: "search", query: first.calls[0].query, results };
+    }else{
+      const r = await runJS(first.calls[0].code);
+      toolInfo = { type: "code", code: first.calls[0].code, output: r.output };
+    }
+    const follow = apiMsgs.concat([
+      { role: "assistant", content: out.text || "" },
+      { role: "user", content: toolResultText(toolInfo) }
+    ]);
+    out = await ask(ROUTER, "zynex", follow, t => { draft.text = t; updateDraft(draft); },
+      { base: ROUTER.base, model: "", temperature: 0.4 });
+  }
+
+  const parsed = extractNote(out.text || "");
+  const loose = looseNotes(parsed.text || "");
+  const collected = parsed.notes.concat(loose.notes);
+  let finalText = loose.text || "(مردتش بحاجة)";
+  if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند طول.)";
+
+  const seen = {};
+  notes.forEach(n => { seen[String(n.text || "").trim()] = 1; });
+  for(const raw of collected){
+    const clean = String(raw || "").trim();
+    if(!clean || JUNK_NOTE.test(clean) || seen[clean]) continue;
+    seen[clean] = 1;
+    try{ await addDoc(memoryCol(), { text: clean, name: p.name, persona: personaId, category: tagOf(clean), source: p.name, ts: Date.now(), uid }); }catch(e){}
+  }
+
+  draft.text = finalText;
+  updateDraft(draft);
+  const docData = { role: "assistant", persona: personaId, name: p.name, color: p.color, text: finalText, routed: draft.routed, uid, ts: Date.now() };
+  if(toolInfo) docData.tool = toolInfo;
+  await setDoc(doc(threadCol(), userMsgId + "_" + personaId), docData);
+  drafts = drafts.filter(d => d !== draft);
+  renderMessages();
+  renderNav();
 }
 
-$("input").addEventListener("input", ev => autosize(ev.target));
-const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+$("composerForm").addEventListener("submit", ev => { ev.preventDefault(); send(); });
 $("input").addEventListener("keydown", ev => {
-  if(ev.key === "Enter" && !ev.shiftKey && !coarse){ ev.preventDefault(); send(); }
+  if(ev.key === "Enter" && !ev.shiftKey){ ev.preventDefault(); send(); }
 });
-$("sendBtn").addEventListener("click", send);
-$("chat").addEventListener("scroll", () => { stick = nearBottom(); });
+$("messages").addEventListener("scroll", () => {
+  const box = $("messages");
+  stick = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+});
+$("newChatBtn").addEventListener("click", async () => {
+  if(!uid) return;
+  try{
+    const snap = await getDocs(threadCol());
+    for(const d of snap.docs) await deleteDoc(d.ref);
+    msgs = [];
+    renderMessages();
+    toast("بدأت محادثة جديدة.");
+  }catch(e){ toast("مش قادر أبدأ محادثة جديدة."); }
+});
 
 /* ================= الذاكرة ================= */
-const TAG_STYLES = {
-  "مشروع": { c: "#38bdf8" },
-  "تفضيل": { c: "#a78bfa" },
-  "عادة": { c: "#2dd4c0" },
-  "قرار": { c: "#f8b820" },
-  "ملاحظة": { c: "#8b95b5" }
-};
+const TAG_STYLE = { "مشروع": "cyan", "تفضيل": "violet", "عادة": "blue", "قرار": "cyan", "ملاحظة": "violet" };
 function tagOf(text){
   const t = String(text || "");
   if(/مشروع|تطبيق|موقع|منتج|ZYNEX|zynex/i.test(t)) return "مشروع";
@@ -665,325 +592,142 @@ function tagOf(text){
   return "ملاحظة";
 }
 function ageOf(ts){
-  const d = Date.now() - Number(ts || 0);
-  const day = 86400000;
+  const d = Date.now() - Number(ts || 0), day = 86400000;
   if(d < day * 0.6) return "النهارده";
   if(d < day * 1.6) return "امبارح";
-  const n = Math.max(2, Math.round(d / day));
-  return "من " + arNum(n) + " أيام";
+  return "من " + arNum(Math.max(2, Math.round(d / day))) + " أيام";
 }
 
 function renderMemory(){
-  const box = $("memCards");
-  const bar = $("memFilters");
-  if(!box || !bar) return;
-  const list = enabledPersonas().length ? enabledPersonas() : DEFAULT_PERSONAS;
-  const counts = {};
-  notes.forEach(n => { counts[n.persona] = (counts[n.persona] || 0) + 1; });
-  const chips = [{ id: "all", name: "الكل", color: "#e9edfb", n: notes.length }]
-    .concat(list.map(p => ({ id: p.id, name: p.name, color: p.color || "#38bdf8", n: counts[p.id] || 0 })));
-  bar.innerHTML = chips.map(c =>
-    '<button class="chip' + (memFilter === c.id ? " on" : "") + '" data-f="' + esc(c.id) + '" type="button">' +
-      '<span class="dot" style="background:' + esc(c.color) + '"></span>' + esc(c.name) +
-      ' <span style="color:#7d87a8;font-weight:600">' + arNum(c.n) + "</span></button>"
-  ).join("");
-  bar.querySelectorAll(".chip").forEach(b => {
-    b.addEventListener("click", () => { memFilter = b.dataset.f; renderMemory(); });
-  });
-
-  const shown = memFilter === "all" ? notes : notes.filter(n => n.persona === memFilter);
-  if(!shown.length){
-    box.innerHTML = '<p class="empty-note">لسه مفيش حاجة محفوظة هنا.<br>أي شخصية لما تتعلم حاجة عنك بتسجّلها، والتلاتة بيقروا منها.</p>';
+  const box = $("memoryList");
+  if(!box) return;
+  $("memCount").textContent = arNum(notes.length);
+  $("navMemCount").textContent = arNum(notes.length);
+  if(!notes.length){
+    box.innerHTML = '<div class="no-memories">' + icon("brain", 25) + "<b>الذاكرة فاضية دلوقتي</b><span>أي حاجة الفريق يتعلمها من كلامك هتظهر هنا.</span></div>";
     return;
   }
-  box.innerHTML = "";
-  shown.forEach(n => {
+  box.innerHTML = notes.map(n => {
     const p = personaById(n.persona);
-    const tag = n.tag || tagOf(n.text);
-    const col = (TAG_STYLES[tag] || TAG_STYLES["ملاحظة"]).c;
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML =
-      '<div class="card-top">' +
-        faceSVG(p.face || p.id, p.color || "#38bdf8", 44) +
-        '<div class="card-who"><b style="color:' + esc(p.color || "#38bdf8") + '">' + esc(n.name || p.name) + "</b>" +
-        "<span>" + esc(ageOf(n.ts)) + "</span></div>" +
-        '<span class="tag" style="border-color:' + col + '66;color:' + col + ';background:' + col + '14">' + esc(tag) + "</span>" +
-      "</div>" +
-      '<div class="card-body">' + esc(n.text || "") + "</div>" +
-      '<button class="del" type="button"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg> امسح</button>';
-    card.querySelector(".del").addEventListener("click", async () => {
-      try{
-        await deleteDoc(doc(db, "users", uid, "memory", n.id));
-        notes = notes.filter(x => x.id !== n.id);
-        renderMemory();
-        toast("اتمسحت.");
-      }catch(e){ toast("مش قادر أمسح: " + ((e && e.message) || "خطأ")); }
-    });
-    box.appendChild(card);
-  });
+    const cat = n.category || tagOf(n.text);
+    return '<article class="memory-item"><span class="memory-item-icon">' + icon("lightbulb", 17) + "</span>" +
+      '<div class="memory-item-body"><div class="memory-item-meta"><span class="memory-category">' + esc(cat) + "</span>" +
+      "<span>" + esc(n.source || p.name || "") + "</span></div><p>" + esc(n.text || "") + "</p>" +
+      "<small>" + icon("activity", 11) + " " + esc(ageOf(n.ts)) + "</small></div>" +
+      '<button class="icon-button delete-memory" data-del="' + n.id + '" aria-label="حذف">' + icon("trash", 15) + "</button></article>";
+  }).join("");
+  box.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
+    try{ await deleteDoc(doc(db, "users", uid, "memory", b.dataset.del)); toast("اتمسحت."); }
+    catch(e){ toast("مش قادر أمسح."); }
+  }));
 }
+
+$("memDraft").addEventListener("input", ev => { $("memAdd").disabled = !ev.target.value.trim(); });
+$("memForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const text = $("memDraft").value.trim();
+  if(!text) return;
+  try{
+    await addDoc(memoryCol(), { text, name: "أنت", persona: "user", category: "ملاحظة", source: "أضفتها بنفسك", ts: Date.now(), uid });
+    $("memDraft").value = "";
+    $("memAdd").disabled = true;
+    toast("أُضيفت للذاكرة.");
+  }catch(e){ toast("مش قادر أضيف."); }
+});
 
 /* ================= الإدارة ================= */
-const COLORS = ["#f8b820", "#2dd4c0", "#f472b6", "#a78bfa", "#38bdf8"];
-
 function renderAdmin(){
-  if(!(me && me.role === "admin")) return;
-  const tabs = $("adminTabs");
-  const body = $("adminBody");
-  if(!tabs || !body) return;
+  const box = $("adminPersonas");
+  if(!box) return;
   const list = allPersonas();
-  if(!adminSel || !list.some(p => p.id === adminSel)) adminSel = list[0] ? list[0].id : null;
-  tabs.innerHTML = list.map(p =>
-    '<button class="ptab' + (p.id === adminSel ? " on" : "") + '" data-p="' + esc(p.id) + '" type="button">' +
-      faceSVG(p.face || p.id, p.color || "#38bdf8", 40) + "<span>" + esc(p.name) + "</span></button>"
-  ).join("");
-  tabs.querySelectorAll(".ptab").forEach(b => {
-    b.addEventListener("click", () => { adminSel = b.dataset.p; renderAdmin(); });
-  });
-  if(!list.length){
-    body.innerHTML = '<p class="hint">مفيش شخصيات في قاعدة البيانات.</p>';
-    return;
-  }
-  const p = list.find(x => x.id === adminSel);
-  const color = p.color || "#38bdf8";
-  body.innerHTML =
-    '<div class="section">' +
-      "<h3>الهوية</h3>" +
-      '<div class="grid2">' +
-        '<label class="fld"><span>الاسم</span><input data-f="name" type="text" value="' + esc(p.name || "") + '"></label>' +
-        '<label class="fld"><span>الدور</span><input data-f="specialty" type="text" value="' + esc(p.specialty || "") + '"></label>' +
+  if(!list.some(p => p.id === adminSel)) adminSel = list[0] ? list[0].id : "max";
+  $("enabledCount").textContent = arNum(list.filter(p => p.enabled !== false).length) + " مفعّلة";
+  box.innerHTML = list.map(p => {
+    const tone = TONE[p.id] || "blue";
+    return '<article class="admin-persona-card' + (p.enabled === false ? " admin-persona-disabled" : "") + '" data-card="' + p.id + '">' +
+      '<div class="admin-persona-top">' + avatar(p.id) +
+        '<div class="admin-persona-heading"><label>اسم الشخصية</label>' +
+        '<input data-f="name" value="' + esc(p.name || "") + '"></div>' +
+        '<button class="switch' + (p.enabled !== false ? " switch-on" : "") + '" data-toggle="enabled" role="switch" aria-checked="' + (p.enabled !== false) + '"><span></span></button>' +
       "</div>" +
-      '<div class="fld"><span>لون الشخصية</span><div class="swatches" id="swatches">' +
-        COLORS.map(c => '<button class="sw' + (c.toLowerCase() === String(color).toLowerCase() ? " on" : "") +
-          '" data-c="' + c + '" type="button" style="background:' + c + '" aria-label="' + c + '"></button>').join("") +
-      "</div></div>" +
-      '<label class="fld"><span>تعليمات الشخصية</span>' +
-        '<textarea data-f="systemPrompt" class="sys">' + esc(p.systemPrompt || "") + "</textarea></label>" +
-      '<details class="more" style="background:rgba(9,11,22,.55)"><summary>قيود إضافية (اختياري)</summary>' +
-        '<div class="more-body"><textarea data-f="constraints" class="sys" style="min-height:80px" placeholder="سيبه فاضي ومفيش حاجة ممنوعة">' + esc(p.constraints || "") + "</textarea></div></details>" +
-    "</div>" +
-    '<div class="section">' +
-      "<h3>الصلاحيات</h3>" +
-      '<div class="toggle-row"><span>البحث في الإنترنت</span><button class="sw-btn' + (p.allowSearch === true ? " on" : "") + '" data-t="allowSearch" type="button" aria-label="البحث في الإنترنت"></button></div>' +
-      '<div class="toggle-row"><span>تشغيل الكود</span><button class="sw-btn' + (p.allowCode === true ? " on" : "") + '" data-t="allowCode" type="button" aria-label="تشغيل الكود"></button></div>' +
-      '<div class="toggle-row"><span>مفعّلة في الغرفة</span><button class="sw-btn' + (p.enabled !== false ? " on" : "") + '" data-t="enabled" type="button" aria-label="مفعّلة"></button></div>' +
-    "</div>" +
-    '<div class="section" id="adminMore">' +
-      "<h3>أدوات الإدارة</h3>" +
-      '<details class="more"><summary>الغرفة — مين يرد</summary><div class="more-body" id="roomModes"></div></details>' +
-      '<details class="more"><summary>المستخدمين</summary><div class="more-body" id="usersList"><p class="hint">بيحمّل…</p></div></details>' +
-      '<details class="more"><summary>كل ملاحظات الذاكرة</summary><div class="more-body" id="memAdmin"></div></details>' +
-    "</div>" +
-    '<div class="savebar"><button class="btn-teal" id="savePersona" type="button">تم الحفظ</button></div>';
+      '<label class="field-label">الدور والوصف</label>' +
+      '<textarea data-f="specialty" rows="2">' + esc(p.specialty || "") + "</textarea>" +
+      '<label class="field-label">تعليمات الشخصية</label>' +
+      '<textarea data-f="systemPrompt" rows="3">' + esc(p.systemPrompt || "") + "</textarea>" +
+      '<div class="admin-card-footer"><span class="admin-persona-dot dot-' + tone + '"></span>' + esc(p.specialty || ROLE[p.id] || "") +
+      '<span class="admin-config-status">' + (p.enabled === false ? "متوقفة" : "نشطة") + "</span></div></article>";
+  }).join("");
 
-  const card = body;
-  const ta = card.querySelector('textarea[data-f="systemPrompt"]');
-  const fitTa = el => { el.style.height = "auto"; el.style.height = Math.min(Math.max(el.scrollHeight, 136), 320) + "px"; };
-  if(ta){ fitTa(ta); ta.addEventListener("input", () => fitTa(ta)); }
-  card.querySelectorAll("#swatches .sw").forEach(sw => {
-    sw.addEventListener("click", () => {
-      card.querySelectorAll("#swatches .sw").forEach(x => x.classList.toggle("on", x === sw));
-      card.dataset.color = sw.dataset.c;
-    });
+  box.querySelectorAll("[data-card]").forEach(card => {
+    const id = card.dataset.card;
+    card.addEventListener("click", () => { adminSel = id; renderPermissions(); });
+    card.querySelectorAll("[data-toggle]").forEach(btn => btn.addEventListener("click", ev => {
+      ev.stopPropagation();
+      const on = btn.classList.toggle("switch-on");
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+      card.classList.toggle("admin-persona-disabled", !on);
+      card.querySelector(".admin-config-status").textContent = on ? "نشطة" : "متوقفة";
+      adminSel = id;
+      renderPermissions();
+    }));
   });
-  card.dataset.color = color;
-  card.querySelectorAll(".sw-btn").forEach(btn => {
-    btn.addEventListener("click", () => btn.classList.toggle("on"));
-  });
-
-  $("savePersona").addEventListener("click", async ev => {
-    const btn = ev.currentTarget;
-    const data = { color: card.dataset.color || color };
-    card.querySelectorAll("[data-f]").forEach(inp => { data[inp.dataset.f] = inp.value; });
-    card.querySelectorAll(".sw-btn").forEach(b => { data[b.dataset.t] = b.classList.contains("on"); });
-    btn.disabled = true;
-    try{
-      await setDoc(doc(db, "personas", p.id), data, { merge: true });
-      await loadPersonas();
-      renderAdmin();
-      toast("اتحفظ. التغيير شغال دلوقتي لكل المستخدمين.");
-    }catch(e){
-      toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
-      btn.disabled = false;
-    }
-  });
-
-  renderRoomAdmin();
-  const det = card.querySelectorAll("#adminMore details.more");
-  det[1].addEventListener("toggle", () => { if(det[1].open) loadUsers(); });
-  det[2].addEventListener("toggle", () => { if(det[2].open) loadMemoryAdmin(); });
+  renderPermissions();
 }
 
-function renderRoomAdmin(){
-  const box = $("roomModes");
+function renderPermissions(){
+  const box = $("permissionList");
   if(!box) return;
-  const modes = [
-    { v: "auto", t: "المنسّق يختار", d: "واحد أو اتنين حسب التخصص" },
-    { v: "all", t: "التلاتة يردوا", d: "كل رسالة تاخد ٣ ردود" },
-    { v: "fixed", t: "أنا أختار", d: "اللي تعلم عليه بس" }
+  const p = personaById(adminSel);
+  $("permFor").textContent = "للشخصية: " + (p.name || adminSel);
+  const rows = [
+    { key: "allowSearch", icon: "globe", label: "البحث على الإنترنت", desc: "يدوّر قبل ما يرد" },
+    { key: "allowCode", icon: "code", label: "تشغيل الأكواد", desc: "يشغّل الكود ويوري الناتج" },
+    { key: "allowMemory", icon: "brain", label: "استخدام الذاكرة", desc: "يقرا ملاحظات الفريق" }
   ];
-  box.innerHTML = '<div class="radio-list">' + modes.map(m =>
-    '<label><input type="radio" name="roomMode" value="' + m.v + '"' + (roomCfg.mode === m.v ? " checked" : "") + "> <b>" + m.t + "</b> — " + m.d + "</label>"
-  ).join("") + "</div>" +
-  '<div class="check-list" id="fixedWho"' + (roomCfg.mode === "fixed" ? "" : " hidden") + ">" +
-    enabledPersonas().map(p => '<label><input type="checkbox" value="' + esc(p.id) + '"' + ((roomCfg.who || []).indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name) + "</label>").join("") +
-  "</div>" +
-  '<button class="btn primary" id="saveRoom" type="button" style="width:100%;margin-top:10px">حفظ</button>';
-
-  box.querySelectorAll("input[name=roomMode]").forEach(r => {
-    r.onchange = () => { const w = $("fixedWho"); if(w) w.hidden = r.value !== "fixed"; };
-  });
-  $("saveRoom").addEventListener("click", async () => {
-    const mode = (document.querySelector("input[name=roomMode]:checked") || {}).value || "auto";
-    const who = Array.from($("fixedWho").querySelectorAll("input:checked")).map(i => i.value);
-    try{
-      await setDoc(doc(db, "config", "app"), { room: { mode, who } }, { merge: true });
-      roomCfg = { mode, who };
-      toast("اتحفظ.");
-    }catch(e){ toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ")); }
-  });
+  box.innerHTML = rows.map(r => {
+    const on = p[r.key] !== false;
+    return '<div class="permission-row"><span class="permission-icon">' + icon(r.icon, 15) + "</span>" +
+      '<div class="permission-copy"><b>' + r.label + "</b><small>" + r.desc + "</small></div>" +
+      '<button class="switch switch-small' + (on ? " switch-on" : "") + '" data-perm="' + r.key + '" role="switch" aria-checked="' + on + '"><span></span></button></div>';
+  }).join("");
+  box.querySelectorAll("[data-perm]").forEach(btn => btn.addEventListener("click", () => {
+    const on = btn.classList.toggle("switch-on");
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+  }));
 }
 
-async function loadMemoryAdmin(){
-  const box = $("memAdmin");
-  if(!box) return;
-  box.innerHTML = '<p class="hint">بيحمّل…</p>';
+$("saveAdmin").addEventListener("click", async () => {
+  const btn = $("saveAdmin");
+  btn.disabled = true;
   try{
-    const snap = await getDocs(query(memoryCol(), orderBy("ts", "desc"), limit(100)));
-    box.innerHTML = "";
-    if(!snap.size){ box.innerHTML = '<p class="hint">مفيش ملاحظات محفوظة.</p>'; return; }
-    snap.forEach(d => {
-      const n = d.data();
-      const p = personaById(n.persona);
-      const row = document.createElement("div");
-      row.className = "pcard";
-      row.innerHTML = "<h4 style='margin:0 0 8px;font-size:13px'><span class='dot' style='display:inline-block;width:8px;height:8px;border-radius:50%;background:" + esc(p.color || "#888") + "'></span> " +
-        esc(n.name || p.name) + ' <span class="badge">' + esc(new Date(n.ts || 0).toLocaleDateString("ar-EG")) + "</span></h4>" +
-        '<input data-nf type="text" value="' + esc(n.text || "") + '">' +
-        '<div style="margin-top:8px;display:flex;gap:8px"><button class="mini" data-save type="button">حفظ</button><button class="mini danger" data-del type="button">حذف</button></div>';
-      row.querySelector("[data-save]").onclick = async () => {
-        try{
-          await updateDoc(doc(db, "users", uid, "memory", d.id), { text: row.querySelector("[data-nf]").value });
-          toast("اتحفظت.");
-        }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
+    const cards = $("adminPersonas").querySelectorAll("[data-card]");
+    for(const card of cards){
+      const id = card.dataset.card;
+      const data = {
+        name: card.querySelector('[data-f="name"]').value.trim(),
+        specialty: card.querySelector('[data-f="specialty"]').value.trim(),
+        systemPrompt: card.querySelector('[data-f="systemPrompt"]').value,
+        enabled: card.querySelector('[data-toggle="enabled"]').classList.contains("switch-on")
       };
-      row.querySelector("[data-del]").onclick = async () => {
-        try{
-          await deleteDoc(doc(db, "users", uid, "memory", d.id));
-          notes = notes.filter(x => x.id !== d.id);
-          loadMemoryAdmin();
-          toast("اتحذفت.");
-        }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
-      };
-      box.appendChild(row);
-    });
+      if(id === adminSel){
+        $("permissionList").querySelectorAll("[data-perm]").forEach(sw => {
+          data[sw.dataset.perm] = sw.classList.contains("switch-on");
+        });
+      }
+      await setDoc(doc(db, "personas", id), data, { merge: true });
+    }
+    await loadPersonas();
+    renderTeam();
+    renderAdmin();
+    toast("اتحفظ. التغيير شغال لكل المستخدمين.");
   }catch(e){
-    box.innerHTML = '<p class="hint">مش قادر أقرا الذاكرة: ' + esc((e && e.message) || "") + "</p>";
-  }
-}
-
-async function loadUsers(){
-  const box = $("usersList");
-  if(!box) return;
-  box.innerHTML = '<p class="hint">بيحمّل…</p>';
-  try{
-    const snap = await getDocs(collection(db, "users"));
-    box.innerHTML = "";
-    if(!snap.size){ box.innerHTML = '<p class="hint">مفيش مستخدمين غيرك.</p>'; return; }
-    snap.forEach(d => {
-      const u = d.data();
-      const row = document.createElement("div");
-      row.className = "ustrow";
-      row.innerHTML = "<div><b>" + esc(u.email || d.id) + "</b>" +
-        '<span class="badge' + (u.role === "admin" ? " admin" : "") + '">' + (u.role === "admin" ? "أدمن" : "مستخدم") + "</span>" +
-        "<small>" + esc(d.id) + (u.disabled ? " — متوقف" : "") + "</small></div>";
-      const btn = document.createElement("button");
-      btn.className = "mini" + (u.disabled ? "" : " danger");
-      btn.textContent = u.disabled ? "تفعيل" : "إيقاف";
-      btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try{
-          await updateDoc(doc(db, "users", d.id), { disabled: !u.disabled });
-          loadUsers();
-        }catch(e){
-          toast("مش قادر: " + ((e && e.message) || "خطأ"));
-          btn.disabled = false;
-        }
-      });
-      if(u.role === "admin" && d.id === uid) btn.hidden = true;
-      row.appendChild(btn);
-      box.appendChild(row);
-    });
-  }catch(e){
-    box.innerHTML = '<p class="hint">مش قادر أقرا المستخدمين: ' + esc((e && e.message) || "") + "</p>";
-  }
-}
-
-/* ================= شيت الحساب ================= */
-function openSheet(html){
-  const host = $("sheetHost");
-  host.innerHTML = '<div class="sheet"><div class="sheet-card">' + html + "</div></div>";
-  host.querySelector(".sheet").addEventListener("click", ev => {
-    if(ev.target.classList.contains("sheet")) closeSheets();
-  });
-  host.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
-}
-function closeSheets(){ const host = $("sheetHost"); if(host) host.innerHTML = ""; }
-
-$("accountBtn").addEventListener("click", () => {
-  const role = me && me.role === "admin" ? "أدمن" : "مستخدم";
-  openSheet(
-    '<div class="sheet-head"><b>حسابك</b><button class="icon-btn" data-close type="button">✕</button></div>' +
-    '<div class="who">' + esc((me && me.email) || "") + ' <span class="badge' + (role === "أدمن" ? " admin" : "") + '">' + role + "</span></div>" +
-    '<button class="row" type="button" id="exportBtn">⬇️ تصدير المحادثة</button>' +
-    '<button class="row danger" type="button" id="logoutBtn">🚪 خروج</button>'
-  );
-  $("logoutBtn").addEventListener("click", () => { closeSheets(); signOut(auth); });
-  $("exportBtn").addEventListener("click", exportThread);
-});
-
-function exportThread(){
-  const txt = threadToText(msgs, enabledPersonas()) || "الغرفة فاضية.";
-  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "zynex-" + new Date().toISOString().slice(0, 10) + ".txt";
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  closeSheets();
-}
-
-document.addEventListener("keydown", ev => { if(ev.key === "Escape") closeSheets(); });
-
-/* ================= نسخ الكود ================= */
-$("chat").addEventListener("click", ev => {
-  const btn = ev.target.closest(".cb-copy");
-  if(!btn) return;
-  const block = btn.closest(".codeblock");
-  const code = block ? block.querySelector("code") : null;
-  if(!code) return;
-  const text = code.innerText;
-  const done = () => { btn.textContent = "اتنسخ"; setTimeout(() => { btn.textContent = "نسخ"; }, 1600); };
-  if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-  }else{
-    fallbackCopy(text, done);
+    toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
+  }finally{
+    btn.disabled = false;
   }
 });
-function fallbackCopy(text, done){
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  try{ document.execCommand("copy"); done(); }catch(e){ toast("مش قادر أنسخ، علم على الكود وانسخه بإيدك."); }
-  ta.remove();
-}
 
 /* ================= إقلاع الواجهة ================= */
-if(!$("heroLogo").innerHTML) $("heroLogo").innerHTML = BRAIN_SVG;
-renderLoginFaces();
-renderSuggestions();
+hydrateIcons(document);
+setAuthMode("in");
+renderRoute();

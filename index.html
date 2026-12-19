@@ -10,117 +10,304 @@
 <title>ZYNEX</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=27">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
 
 <!-- ===== الدخول ===== -->
-<section id="authView" class="auth">
-  <div class="hero">
-    <div class="hero-logo" id="heroLogo"></div>
-    <h1 class="wordmark">ZYNEX</h1>
-    <p class="hero-sub">ثلاث شخصيات ذكية، في غرفة واحدة</p>
-    <div class="team">
-      <div class="team-faces" id="loginFaces"></div>
-      <div class="team-txt"><b>ماكس · ليو · إيريس</b><span>مستنيينك جوّه</span></div>
+<main id="loginView" class="login-shell" dir="rtl" hidden>
+  <div class="login-top">
+    <div class="brand">
+      <div class="brand-mark" data-icon="brain" data-size="21"></div>
+      <div class="brand-copy"><span>ZYNEX</span><small>ذكاءٌ يعمل كفريق</small></div>
     </div>
   </div>
+  <div class="login-content">
+    <div class="login-art">
+      <div class="login-rings ring-one"></div>
+      <div class="login-rings ring-two"></div>
+      <div class="login-core" data-icon="brain" data-size="48"></div>
+      <span class="orbit-dot orbit-a"></span>
+      <span class="orbit-dot orbit-b"></span>
+      <span class="orbit-dot orbit-c"></span>
+      <div class="orbit-caption"><span class="online-dot"></span> فريقك على بُعد فكرة</div>
+    </div>
 
-  <div class="auth-card">
-    <div class="seg" role="tablist">
-      <button class="seg-btn on" data-mode="in" type="button" role="tab">دخول</button>
-      <button class="seg-btn" data-mode="up" type="button" role="tab">حساب جديد</button>
-    </div>
-    <form id="authForm">
-      <label class="fld">
-        <span>البريد الإلكتروني</span>
-        <input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@email.com" dir="ltr">
-      </label>
-      <label class="fld">
-        <span>كلمة السر</span>
-        <input id="pass" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••">
-      </label>
-      <button id="authBtn" class="btn-grad" type="submit">ادخل الغرفة</button>
-      <p id="authErr" class="err" role="alert"></p>
-    </form>
-    <button id="forgotBtn" class="link" type="button">نسيت كلمة السر؟ <b>استرجعها</b></button>
+    <section class="login-card">
+      <span class="login-kicker"><span data-icon="sparkles" data-size="14"></span> مساحة واحدة. ثلاث عقول.</span>
+      <h1>أهلًا بك في <span>ZYNEX</span></h1>
+      <p>سجّل دخولك واجمع المساعد والمبرمج والمعلمة في مكان واحد.</p>
+
+      <form id="authForm">
+        <label class="login-field">
+          <span>البريد الإلكتروني</span>
+          <input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@email.com" dir="ltr">
+        </label>
+        <label class="login-field">
+          <span>كلمة السر</span>
+          <input id="pass" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••">
+        </label>
+        <button id="authBtn" class="login-submit" type="submit">
+          <span data-icon="login" data-size="17"></span>
+          <span id="authBtnText">ادخل الغرفة</span>
+          <span data-icon="chevron-left" data-size="17"></span>
+        </button>
+        <p id="authErr" class="login-error" role="alert"></p>
+      </form>
+
+      <div class="login-separator"><span></span> <small>أو</small> <span></span></div>
+      <div class="signup-note">
+        <span id="modeHint">مستخدم جديد؟</span>
+        <button id="modeBtn" type="button">أنشئ حسابك <span data-icon="chevron-left" data-size="13"></span></button>
+      </div>
+      <div class="login-provider-note">
+        <span data-icon="shield" data-size="15"></span>
+        <span>حسابك محفوظ بأمان في ZYNEX، بكلمة سر انت بس اللي تعرفها.</span>
+      </div>
+      <div class="login-foot">
+        <span><span data-icon="shield" data-size="12"></span> اتصال آمن</span>
+        <button id="forgotBtn" type="button" class="link-button">نسيت كلمة السر؟</button>
+      </div>
+    </section>
   </div>
-  <p class="auth-foot">بالمتابعة انت موافق على الشروط وسياسة الخصوصية</p>
-</section>
+  <p class="login-copyright">ZYNEX <span>·</span> ذكاءٌ يعمل كفريق</p>
+</main>
 
 <!-- ===== التطبيق ===== -->
-<section id="appView" class="app" hidden>
+<div id="appView" class="app-shell" dir="rtl" hidden>
 
-  <!-- الغرفة -->
-  <div class="screen" id="screen-room">
-    <header class="room-head">
-      <div id="headFaces" class="head-faces"></div>
-      <div class="head-title">
-        <h2>غرفة الفريق</h2>
-        <span id="headSub">٣ شخصيات متصلة الآن</span>
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-top">
+      <div class="brand">
+        <div class="brand-mark" data-icon="brain" data-size="21"></div>
+        <div class="brand-copy"><span>ZYNEX</span><small>ذكاءٌ يعمل كفريق</small></div>
       </div>
-      <button id="accountBtn" class="head-logo" type="button" aria-label="حسابك"></button>
-    </header>
-
-    <div class="coord-strip">
-      <span class="live-dot"></span>
-      <span><b>المنسّق:</b> <span id="coordText">جاهز — اكتب، وأنا أختار مين يرد</span></span>
+      <button class="icon-button mobile-close" id="sidebarClose" aria-label="إغلاق القائمة"><span data-icon="x" data-size="18"></span></button>
     </div>
 
-    <main id="chat" class="chat" aria-live="polite"></main>
+    <div class="workspace-picker">
+      <div class="workspace-glyph" data-icon="brain" data-size="17"></div>
+      <div><b>مساحة العمل</b><span>فريق ZYNEX</span></div>
+      <span class="workspace-chevron" data-icon="chevron-down" data-size="15"></span>
+    </div>
 
-    <div id="suggest" class="suggest"></div>
-    <div id="status" class="status" hidden></div>
+    <div class="nav-label">المساحة</div>
+    <nav class="primary-nav" aria-label="التنقل الرئيسي">
+      <button class="nav-button nav-active" data-nav="room"><span data-icon="message" data-size="17"></span><span>الغرفة المشتركة</span><small id="navRoomCount">٠</small></button>
+      <button class="nav-button" data-nav="memory"><span data-icon="brain" data-size="17"></span><span>ذاكرة الفريق</span><small id="navMemCount">٠</small></button>
+      <button class="nav-button" data-nav="admin" id="navAdmin"><span data-icon="settings" data-size="17"></span><span>لوحة الإدارة</span></button>
+    </nav>
 
-    <footer class="composer">
-      <textarea id="input" rows="1" placeholder="اكتب للفريق... والمنسّق يختار مين يرد" aria-label="رسالتك"></textarea>
-      <button id="sendBtn" class="send" type="button" aria-label="إرسال">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4"/><path d="M10 6l-6 6 6 6"/></svg>
+    <div class="sidebar-divider"></div>
+    <div class="nav-label nav-label-row"><span>فريقك</span><button class="tiny-icon" data-nav="admin" aria-label="إدارة الفريق"><span data-icon="plus" data-size="14"></span></button></div>
+    <div class="team-list" id="teamList"></div>
+
+    <div class="sidebar-bottom">
+      <div class="plan-card">
+        <span class="plan-icon" data-icon="zap" data-size="15"></span>
+        <div><b>مساحة ذكية واحدة</b><small>٣ شخصيات · تعاون بلا حدود</small></div>
+      </div>
+      <button class="profile-row" id="profileRow">
+        <span class="profile-avatar" data-icon="user" data-size="17"></span>
+        <span class="profile-copy"><b id="profileName">…</b><small id="profileState">حساب متصل</small></span>
+        <span data-icon="logout" data-size="15"></span>
       </button>
+    </div>
+  </aside>
+
+  <main class="main-column">
+    <header class="topbar">
+      <div class="topbar-right">
+        <button class="icon-button mobile-menu-button" id="menuBtn" aria-label="القائمة"><span data-icon="menu" data-size="19"></span></button>
+        <div class="breadcrumbs"><span>فريق ZYNEX</span><span data-icon="chevron-left" data-size="14"></span><b id="crumb">الغرفة المشتركة</b></div>
+      </div>
+      <div class="topbar-left">
+        <button class="icon-button notification-button" id="notifyBtn" aria-label="الإشعارات"><span data-icon="bell" data-size="17"></span></button>
+        <button class="account-button" id="accountBtn">
+          <span class="profile-avatar" data-icon="user" data-size="15"></span>
+          <span id="accountName">حسابي</span>
+          <span data-icon="chevron-down" data-size="14"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- الغرفة -->
+    <section class="page room-page" id="pageRoom">
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> مساحتك الذكية، في مكان واحد</div>
+          <h1>مساء الخير<span class="heading-dot">.</span> <span class="heading-soft">إيه اللي هننجزه؟</span></h1>
+          <p>فكرتك تبدأ هنا — والمنسّق يعرف مين في الفريق الأنسب يساعدك.</p>
+        </div>
+        <button class="new-chat-button" id="newChatBtn"><span data-icon="plus" data-size="16"></span> محادثة جديدة</button>
+      </div>
+
+      <div class="team-strip">
+        <div class="strip-label">
+          <span class="strip-spark" data-icon="wand" data-size="15"></span>
+          <div><b>فريقك جاهز</b><small>اختار شخصية، أو سيب التنسيق الذكي يختار لك</small></div>
+        </div>
+        <div class="persona-cards" id="personaCards"></div>
+      </div>
+
+      <div class="conversation-layout">
+        <section class="chat-panel">
+          <div class="chat-header">
+            <div class="chat-title">
+              <div class="chat-icon" data-icon="users" data-size="18"></div>
+              <div><h2>الغرفة المشتركة</h2><span><span class="online-dot"></span> كل الشخصيات في محادثة واحدة</span></div>
+            </div>
+            <div class="chat-header-actions">
+              <span class="secure-label"><span data-icon="shield" data-size="14"></span> خاصة</span>
+            </div>
+          </div>
+
+          <div class="messages-area" id="messages" aria-live="polite"></div>
+
+          <form class="composer" id="composerForm">
+            <div class="composer-meta">
+              <span class="route-indicator" id="routeIndicator"><span class="route-pulse"></span><span data-icon="wand" data-size="14"></span> <span id="routeText">المنسّق الذكي</span></span>
+            </div>
+            <div class="composer-input-row">
+              <textarea id="input" placeholder="اكتب سؤالك أو فكرتك هنا…" rows="1" aria-label="اكتب رسالة"></textarea>
+              <div class="composer-buttons">
+                <button type="submit" class="send-button" id="sendBtn" aria-label="إرسال الرسالة"><span data-icon="arrow-up" data-size="18"></span></button>
+              </div>
+            </div>
+            <div class="composer-footer">
+              <span>Enter للإرسال · Shift + Enter لسطر جديد</span>
+              <span>قد تخطئ الشخصيات — راجع المعلومات المهمة</span>
+            </div>
+          </form>
+        </section>
+
+        <aside class="context-panel">
+          <div class="context-title">
+            <div><span class="context-icon" data-icon="activity" data-size="15"></span><b>نبض الفريق</b></div>
+            <span class="live-pill"><span></span> مباشر</span>
+          </div>
+          <div class="context-card router-card">
+            <div class="router-orb" data-icon="wand" data-size="19"></div>
+            <b>المنسّق الذكي</b>
+            <p>يفهم طلبك ويوجّهه للشخصية الأنسب للرد.</p>
+            <div class="route-example">
+              <span class="route-example-q">«اكتبلي دالة تجمع رقمين»</span>
+              <span class="route-example-arrow">↓</span>
+              <span class="route-example-result"><span class="avatar avatar-cyan avatar-small">ل</span> ليو <span>برمجة</span></span>
+            </div>
+          </div>
+          <div class="context-divider"></div>
+          <div class="context-subtitle"><span>شخصياتك</span><button data-nav="admin">إدارة الفريق <span data-icon="chevron-left" data-size="13"></span></button></div>
+          <div class="mini-roster" id="miniRoster"></div>
+          <div class="context-divider"></div>
+          <div class="memory-teaser">
+            <div class="memory-teaser-head"><span class="memory-icon" data-icon="brain" data-size="15"></span><b>ذاكرة الفريق</b><button data-nav="memory">عرض <span data-icon="chevron-left" data-size="13"></span></button></div>
+            <p>الفريق يتذكّر تفاصيل تساعده يفهمك أفضل.</p>
+            <div class="memory-teaser-tags" id="memTags"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- الذاكرة -->
+    <section class="page inner-page" id="pageMemory" hidden>
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> ذاكرة تصنع فرقًا</div>
+          <h1>ذاكرة الفريق<span class="heading-dot">.</span></h1>
+          <p>تفاصيل صغيرة تساعد ماكس وليو وإيريس يقدّموا تجربة أقرب لك.</p>
+        </div>
+      </div>
+
+      <div class="memory-summary">
+        <div class="memory-summary-icon" data-icon="brain" data-size="24"></div>
+        <div class="memory-summary-copy">
+          <span class="section-eyebrow">مساحتك، بطريقتك</span>
+          <h2>الفريق يتذكّر ما تختار مشاركته.</h2>
+          <p>كل ملاحظة هنا اتعلمها الفريق من كلامك، ومحفوظة في حسابك. تقدر تضيف أو تمسح أي حاجة في أي وقت.</p>
+        </div>
+        <div class="memory-summary-stat"><strong id="memCount">٠</strong><span>ملاحظات محفوظة</span></div>
+      </div>
+
+      <div class="memory-content-grid">
+        <section class="memory-list-panel">
+          <div class="panel-heading">
+            <div><h3>ما يعرفه الفريق عنك</h3><p>راجع كل معلومة واحذف ما لا تحتاجه.</p></div>
+            <span class="privacy-chip"><span data-icon="shield" data-size="13"></span> تحكم كامل</span>
+          </div>
+          <div class="memory-list" id="memoryList"></div>
+        </section>
+
+        <aside class="memory-side">
+          <div class="memory-side-card">
+            <div class="memory-side-head"><span class="memory-side-icon" data-icon="shield" data-size="16"></span><b>إنت صاحب القرار</b></div>
+            <p>كل ملاحظة بتتحفظ في حسابك لوحده، وبتظهر للفريق كله عشان يساعدك أحسن.</p>
+            <div class="privacy-row"><span data-icon="check" data-size="14"></span><span>واضحة المصدر</span></div>
+            <div class="privacy-row"><span data-icon="check" data-size="14"></span><span>قابلة للتعديل</span></div>
+            <div class="privacy-row"><span data-icon="check" data-size="14"></span><span>تُحذف بنقرة</span></div>
+          </div>
+          <div class="memory-add-card">
+            <span class="memory-add-kicker"><span data-icon="plus" data-size="13"></span> أضف ملاحظة</span>
+            <h3>في حاجة تحب الفريق يفتكرها؟</h3>
+            <form id="memForm">
+              <textarea id="memDraft" placeholder="مثال: أفضل الردود المختصرة…" rows="3"></textarea>
+              <button class="primary-button" id="memAdd" type="submit" disabled><span data-icon="plus" data-size="15"></span> إضافة للذاكرة</button>
+            </form>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- الإدارة -->
+    <section class="page inner-page" id="pageAdmin" hidden>
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> تحكم بهوية الفريق</div>
+          <h1>لوحة الإدارة<span class="heading-dot">.</span></h1>
+          <p>عدّل شخصياتك واختر حدود التجربة التي تناسبك.</p>
+        </div>
+        <button class="primary-button save-admin" id="saveAdmin"><span data-icon="check" data-size="15"></span> حفظ التغييرات</button>
+      </div>
+
+      <div class="admin-layout">
+        <section class="admin-main-panel">
+          <div class="panel-heading">
+            <div><h3>الشخصيات</h3><p>خصص الاسم والوصف، أو أوقف شخصية مؤقتًا.</p></div>
+            <span class="count-chip" id="enabledCount">٠ مفعّلة</span>
+          </div>
+          <div class="admin-personas" id="adminPersonas"></div>
+        </section>
+
+        <aside class="admin-side-panel">
+          <div class="panel-heading">
+            <div><h3>حدود وصلاحيات</h3><p id="permFor">اختر شخصية من القائمة.</p></div>
+            <span class="panel-shield" data-icon="shield" data-size="16"></span>
+          </div>
+          <div class="permission-list" id="permissionList"></div>
+          <div class="admin-note"><span data-icon="help" data-size="14"></span><span>البحث وتشغيل الكود بيتفعّلوا للشخصية نفسها، والبرنامج بيقراهم قبل كل رد.</span></div>
+        </aside>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <span>© ZYNEX · فريقك الذكي</span>
+      <span><span data-icon="shield" data-size="12"></span> خصوصيتك أولًا — محادثاتك محفوظة في حسابك</span>
     </footer>
-  </div>
+  </main>
 
-  <!-- الذاكرة -->
-  <div class="screen" id="screen-memory" hidden>
-    <header class="page-head">
-      <h2>ذاكرة الفريق</h2>
-      <p>اللي الشخصيات اتعلمته عنك. تقدر تمسح أي حاجة في أي وقت.</p>
-    </header>
-    <div id="memFilters" class="chips"></div>
-    <div id="memCards" class="cards"></div>
-  </div>
-
-  <!-- الإدارة -->
-  <div class="screen" id="screen-admin" hidden>
-    <header class="page-head">
-      <h2>لوحة الإدارة</h2>
-      <p>عدّل الشخصيات وقيودها وصلاحياتها.</p>
-    </header>
-    <div id="adminTabs" class="ptabs"></div>
-    <div id="adminBody"></div>
-  </div>
-
-  <!-- التاب بار -->
-  <nav class="tabbar" id="tabbar" aria-label="التنقل">
-    <button class="tab on" data-screen="room" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-4.5A8 8 0 0 1 4 12a8 8 0 0 1 8-8h1a8 8 0 0 1 8 8z"/></svg>
-      <span>الغرفة</span>
-    </button>
-    <button class="tab" data-screen="memory" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>
-      <span>الذاكرة</span>
-    </button>
-    <button class="tab" data-screen="admin" type="button" id="adminTab">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-      <span>الإدارة</span>
-    </button>
+  <nav class="mobile-nav" aria-label="تنقل الهاتف">
+    <button class="mobile-nav-item mobile-nav-active" data-nav="room"><span data-icon="message" data-size="19"></span><span>الغرفة</span></button>
+    <button class="mobile-nav-item" data-nav="memory"><span data-icon="brain" data-size="19"></span><span>الذاكرة</span></button>
+    <button class="mobile-nav-item" data-nav="admin" id="mobAdmin"><span data-icon="settings" data-size="19"></span><span>الإدارة</span></button>
+    <button class="mobile-nav-item" id="mobAccount"><span data-icon="user" data-size="19"></span><span>حسابي</span></button>
   </nav>
-</section>
 
-<div id="sheetHost"></div>
-<div id="toast" class="toast" hidden></div>
+  <button class="sidebar-backdrop" id="sidebarBackdrop" aria-label="إغلاق القائمة" hidden></button>
+</div>
 
-<script type="module" src="app.js?v=27"></script>
+<div id="toast" class="app-toast" hidden></div>
+
+<script type="module" src="app.js?v=41"></script>
 </body>
 </html>
