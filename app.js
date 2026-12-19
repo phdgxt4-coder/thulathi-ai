@@ -639,6 +639,9 @@ function markBuiltCard(){
   m.file.state = "built";
   m.file.pct = 100;
   renderThread();
+  if(m.id){
+    try{ setDoc(doc(threadCol(), m.id), { file: m.file }, { merge: true }); }catch(e){}
+  }
 }
 
 function chatRow(m, isDraft){
