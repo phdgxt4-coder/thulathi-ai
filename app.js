@@ -266,12 +266,14 @@ function setView(next){
   if(next === "personas") renderPersonas();
   if(next === "memory") renderMemory();
   if(next === "settings") renderSettings();
-  if(isRoom){ renderRoomState(); scrollDown(true); }
+  if(isRoom){ renderThread(); renderRoomState(); scrollDown(true); }
 }
 
 document.addEventListener("click", ev => {
   const nav = ev.target.closest("[data-view]");
   if(nav) setView(nav.dataset.view);
+  const f = ev.target.closest && ev.target.closest("[data-ferr]");
+  if(f) f.classList.toggle("exp");
 });
 
 /* ===================== الشيت (تعديل / قائمة) ===================== */
@@ -632,8 +634,9 @@ function fileRow(m){
   const bar = active
     ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
     : "";
-  const err = (st === "error" || st === "failed")
-    ? '<span class="ferr">' + esc(fileErrLine(f)) + "</span>"
+  const errText = (st === "error" || st === "failed") ? fileErrLine(f) : "";
+  const err = errText
+    ? '<span class="ferr" data-ferr="1" title="' + esc(errText) + '">' + esc(errText) + "</span>"
     : "";
   let acts = "";
   if(st === "ready" && f.job){
