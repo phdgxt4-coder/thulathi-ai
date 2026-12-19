@@ -3,5 +3,8 @@
     { "source": "/v1/chat/completions", "destination": "/api/chat" },
     { "source": "/health", "destination": "/api/chat" },
     { "source": "/admin/route", "destination": "/api/chat" }
+  ],
+  "crons": [
+    { "path": "/api/learn?key=zynex-learn-2f8a41", "schedule": "0 3 * * *" }
   ]
 }
