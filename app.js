@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=65";
-import * as APK from "./apk.js?v=73";
+import * as APK from "./apk.js?v=72";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -631,9 +631,12 @@ function fileRow(m){
     ? STAGE_BADGE[f.stage]
     : (FILE_STATE[st] || "");
   const meta = [sizeText(f.size), f.files ? arNum(f.files) + " ملف" : ""].filter(Boolean).join(" · ");
-  const bar = active
-    ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
-    : "";
+  const building = st === "building";
+  const bar = building
+    ? '<span class="fbar indet" role="progressbar" aria-valuetext="بيتبني"><i style="width:100%"></i></span>'
+    : (active
+      ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
+      : "");
   const errText = (st === "error" || st === "failed") ? fileErrLine(f) : "";
   const err = errText
     ? '<span class="ferr" data-ferr="1" title="' + esc(errText) + '">' + esc(errText) + "</span>"
