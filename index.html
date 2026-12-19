@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c11">
+<title>ثلاثي</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ===== الدخول ===== -->
+<section id="authView" class="auth" hidden>
+  <div class="auth-card">
+    <div class="auth-logo">ثلاثي</div>
+    <p class="auth-sub">غرفة واحدة، فيها انت وتلات شخصيات</p>
+    <div class="seg" role="tablist">
+      <button class="seg-btn on" data-mode="in" type="button">دخول</button>
+      <button class="seg-btn" data-mode="up" type="button">حساب جديد</button>
+    </div>
+    <form id="authForm">
+      <label class="fld">
+        <span>البريد</span>
+        <input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" dir="ltr">
+      </label>
+      <label class="fld">
+        <span>كلمة السر</span>
+        <input id="pass" type="password" autocomplete="current-password" required minlength="6" placeholder="٦ حروف على الأقل">
+      </label>
+      <button id="authBtn" class="btn primary" type="submit">دخول</button>
+      <p id="authErr" class="err" role="alert"></p>
+    </form>
+  </div>
+  <p class="auth-foot">مفتاح المزوّد بيتحفظ على جهازك انت بس.</p>
+</section>
+
+<!-- ===== التطبيق ===== -->
+<section id="appView" class="app" hidden>
+  <header class="top">
+    <div class="brand-row">
+      <div class="brand">ثلاثي</div>
+      <div id="headFaces" class="head-faces"></div>
+    </div>
+    <div class="top-actions">
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="الوضع الليلي والنهاري">☀️</button>
+      <button id="menuBtn" class="icon-btn" type="button" aria-label="القائمة">☰</button>
+    </div>
+  </header>
+
+  <nav id="personaBar" class="personas" aria-label="أعضاء الغرفة"></nav>
+
+  <main id="chat" class="chat" aria-live="polite"></main>
+
+  <div id="status" class="status" hidden></div>
+
+  <footer class="composer">
+    <textarea id="input" rows="1" placeholder="اكتب رسالتك…" aria-label="رسالتك"></textarea>
+    <button id="sendBtn" class="send" type="button" aria-label="إرسال">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+    </button>
+  </footer>
+</section>
+
+<!-- ===== القائمة ===== -->
+<div id="menuSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><b>القائمة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
+    <div class="who" id="whoLine"></div>
+    <button class="row" type="button" data-open="settingsSheet">⚙️ الإعدادات والمفتاح</button>
+    <button class="row" type="button" data-open="adminSheet" id="adminRow" hidden>🛡️ لوحة الإدارة</button>
+    <button class="row" type="button" id="exportBtn">⬇️ تصدير المحادثة</button>
+    <button class="row danger" type="button" id="logoutBtn">🚪 خروج</button>
+  </div>
+</div>
+
+<!-- ===== الإعدادات ===== -->
+<div id="settingsSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><b>الإعدادات</b><button class="icon-btn close" type="button" data-close>✕</button></div>
+    <p class="hint">المفتاح بيتحفظ في المتصفح على الجهاز ده بس، ومش بيتبعت لحد غير المزوّد نفسه.</p>
+    <div class="fld">
+      <span>المزوّد</span>
+      <div id="providers" class="providers" role="group" aria-label="المزوّد"></div>
+    </div>
+    <label class="fld">
+      <span>عنوان الـ API (للمخصص بس)</span>
+      <input id="customBase" type="text" dir="ltr" placeholder="https://api.example.com/v1">
+    </label>
+    <label class="fld">
+      <span>الموديل</span>
+      <input id="modelId" type="text" dir="ltr" placeholder="اسم الموديل">
+    </label>
+    <label class="fld">
+      <span>المفتاح</span>
+      <input id="apiKey" type="password" dir="ltr" autocomplete="off" placeholder="sk-…">
+    </label>
+    <p id="provNote" class="hint"></p>
+    <button id="saveSettings" class="btn primary" type="button">حفظ</button>
+  </div>
+</div>
+
+<!-- ===== لوحة الإدارة ===== -->
+<div id="adminSheet" class="sheet" hidden>
+  <div class="sheet-card wide">
+    <div class="sheet-head"><b>لوحة الإدارة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
+
+    <div class="tabs">
+      <button class="tab on" data-tab="personas" type="button">الشخصيات</button>
+      <button class="tab" data-tab="room" type="button">الغرفة</button>
+      <button class="tab" data-tab="users" type="button">المستخدمين</button>
+      <button class="tab" data-tab="prov" type="button">المزوّدين</button>
+    </div>
+
+    <div class="tab-body" id="tabPersonas">
+      <p class="hint">أي تعديل هنا بيوصل لكل المستخدمين فورًا، من غير رفع الموقع تاني.</p>
+      <div id="personaEditors"></div>
+      <button id="seedBtn" class="btn" type="button" hidden>تهيئة الشخصيات الافتراضية</button>
+    </div>
+
+    <div class="tab-body" id="tabRoom" hidden>
+      <p class="hint">مين يرد على رسايل المستخدم في الغرفة.</p>
+      <div class="radio-list" id="roomModes">
+        <label><input type="radio" name="roomMode" value="auto"> <b>المنسّق يختار</b> — واحد أو اتنين حسب التخصص (الاقتصادي)</label>
+        <label><input type="radio" name="roomMode" value="all"> <b>التلاتة يردوا</b> — كل رسالة بتاخد ٣ طلبات</label>
+        <label><input type="radio" name="roomMode" value="fixed"> <b>أنا أختار</b> — اللي تعلم عليه بس</label>
+      </div>
+      <div id="fixedWho" class="check-list" hidden></div>
+      <button id="saveRoom" class="btn primary" type="button">حفظ</button>
+    </div>
+
+    <div class="tab-body" id="tabUsers" hidden>
+      <div id="usersList"></div>
+    </div>
+
+    <div class="tab-body" id="tabProv" hidden>
+      <p class="hint">المزوّدين المسموحين لكل المستخدمين.</p>
+      <div id="provToggles" class="providers"></div>
+      <button id="saveProv" class="btn primary" type="button">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

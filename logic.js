@@ -1,0 +1,239 @@
+/* ===== منطق خالص، من غير DOM ولا Firebase — يتست من node ===== */
+
+export const PROVIDERS = [
+  { id:"google", name:"Google AI Studio", short:"Gemini", vision:true,
+    base:"https://generativelanguage.googleapis.com/v1beta/openai/",
+    model:"gemini-2.5-flash", keyUrl:"https://aistudio.google.com/apikey",
+    note:"مجاني ضمن حد يومي." },
+  { id:"groq", name:"Groq", short:"gpt-oss", vision:false,
+    base:"https://api.groq.com/openai/v1",
+    model:"openai/gpt-oss-20b", keyUrl:"https://console.groq.com/keys",
+    note:"سريع، وحد مجاني يومي." },
+  { id:"openrouter", name:"OpenRouter", short:"مجاني", vision:false,
+    base:"https://openrouter.ai/api/v1",
+    model:"nvidia/nemotron-3-ultra-550b-a55b:free", keyUrl:"https://openrouter.ai/keys",
+    note:"فيه موديلات مجانية." },
+  { id:"cohere", name:"Cohere", short:"Command", vision:false,
+    base:"https://api.cohere.ai/compatibility/v1",
+    model:"command-a-plus-05-2026", keyUrl:"https://dashboard.cohere.com/api-keys",
+    note:"نص بس." },
+  { id:"orcarouter", name:"OrcaRouter", short:"DeepSeek", vision:false,
+    base:"https://api.orcarouter.ai/v1",
+    model:"deepseek/deepseek-v4.1-flash-free", keyUrl:"https://orcarouter.ai/",
+    note:"نص بس." },
+  { id:"deepseek", name:"DeepSeek", short:"deepseek", vision:false,
+    base:"https://api.deepseek.com/v1", model:"", keyUrl:"https://platform.deepseek.com/api_keys",
+    note:"اكتب اسم الموديل." },
+  { id:"mistral", name:"Mistral", short:"Mistral", vision:false,
+    base:"https://api.mistral.ai/v1", model:"", keyUrl:"https://console.mistral.ai/api-keys",
+    note:"اكتب اسم الموديل." },
+  { id:"cerebras", name:"Cerebras", short:"Cerebras", vision:false,
+    base:"https://api.cerebras.ai/v1", model:"", keyUrl:"https://cloud.cerebras.ai/",
+    note:"اكتب اسم الموديل." },
+  { id:"custom", name:"مخصص", short:"أي API", vision:false, custom:true,
+    base:"", model:"", keyUrl:"https://platform.openai.com/docs/api-reference",
+    note:"أي خدمة بتتكلم بنفس طريقة OpenAI. اكتب العنوان كامل." }
+];
+
+/* الشخصيات تبدأ من غير قيود. القيود خانة فاضية الأدمن بيكتبها. */
+export const DEFAULT_PERSONAS = [
+  { id:"max", order:1, name:"ماكس", specialty:"مساعدك الشخصي", color:"#f6b93b", face:"max", enabled:true,
+    provider:"google", base:"", model:"",
+    systemPrompt:"انت ماكس، المساعد الشخصي. بتتكلم بالمصري، بسيط ومباشر، من غير مقدمات ولا اعتذار. بتساعد في تنظيم الشغل والمشاريع والقرارات اليومية، وبتقول اللي متأكد منه وبتوضح اللي مش متأكد منه.",
+    constraints:"" },
+  { id:"leo", order:2, name:"ليو", specialty:"مبرمج", color:"#38d39f", face:"leo", enabled:true,
+    provider:"google", base:"", model:"",
+    systemPrompt:"انت ليو، المبرمج. بتكتب كود، بتصلّح كود، وبتعمل مراجعة. الكود بيجي كامل في بلوك واحد، ومعاه اسم الملف وطريقة التشغيل. بتقول إزاي الحاجة تتجرب وإيه اللي المفروض يظهر.",
+    constraints:"" },
+  { id:"iris", order:3, name:"إيريس", specialty:"مدرّسة", color:"#8ab4ff", face:"iris", enabled:true,
+    provider:"google", base:"", model:"",
+    systemPrompt:"انت إيريس، المدرّسة. بتشرح ببساطة وبمثال، خطوة خطوة، وبالعربي، لمواد الدراسة والمفاهيم. بتدي مثال محلول بعد كل فكرة، وبعده تمرين صغير.",
+    constraints:"" }
+];
+
+export function providerById(id){
+  return PROVIDERS.find(p => p.id === id) || PROVIDERS[0];
+}
+
+export function personaSystemPrompt(persona, others){
+  const othersTxt = (others || [])
+    .filter(o => o.id !== persona.id)
+    .map(o => o.name + " (" + o.specialty + ")")
+    .join("، ");
+  const lines = [ persona.systemPrompt || "" ];
+  if(othersTxt){
+    lines.push(
+      "",
+      "انت في غرفة واحدة مع صاحب الحساب، ومعاك فيها: " + othersTxt + ".",
+      "كل الكلام في الغرفة بيتشاف من الكل، فتقدر تبني على كلام اللي قبلك، أو تسند السؤال لصاحب التخصص بالاسم."
+    );
+  }
+  if(persona.constraints && String(persona.constraints).trim()){
+    lines.push("", "قيود: " + String(persona.constraints).trim());
+  }
+  return lines.join("\n");
+}
+
+export function buildMessages(systemPrompt, msgs, opts){
+  opts = opts || {};
+  const out = [{ role:"system", content: systemPrompt }];
+  const list = (msgs || []).slice(-(opts.window || 24));
+  for(const m of list){
+    if(m.role === "user") out.push({ role:"user", content: m.text || "" });
+    else if(m.role === "assistant" && m.text){
+      const prefix = (opts.group && m.name && m.persona !== opts.selfId) ? m.name + ": " : "";
+      out.push({ role:"assistant", content: prefix + m.text });
+    }
+  }
+  return out;
+}
+
+export const COORDINATOR_PROMPT = [
+  "انت المنسّق في غرفة فيها ثلاث شخصيات:",
+  "ماكس — المساعد الشخصي: تنظيم الشغل، القرارات، الخطط، الكلام العام.",
+  "ليو — المبرمج: الكود، الأخطاء التقنية، إعداد المواقع والتطبيقات، قواعد البيانات.",
+  "إيريس — المدرّسة: الشرح، الدراسة، المفاهيم، المواد التعليمية.",
+  "",
+  "المطلوب: تقرر مين يرد على آخر رسالة من المستخدم.",
+  "القواعد:",
+  "- واحد بس لو التخصص واضح. اتنين بالكتير لو الرسالة محتاجة تخصصين.",
+  "- ماتختارش الكل. الميزانية محدودة.",
+  "- لو الرسالة عامة أو تحية، اختار ماكس.",
+  "",
+  "رد بـ JSON بس، من غير أي كلام تاني:",
+  '{"who":["max"],"why":"سطر قصير"}',
+  "الـ id المسموح: max, leo, iris."
+].join("\n");
+
+export function parseCoordinator(text, allowedIds){
+  const ids = allowedIds && allowedIds.length ? allowedIds : ["max","leo","iris"];
+  let t = String(text || "").trim();
+  if(!t) return ["max"];
+  t = t.replace(/```[a-z]*\n?/gi, "").trim();
+  let who = [];
+  const jsonMatch = t.match(/\{[\s\S]*\}/);
+  if(jsonMatch){
+    try{
+      const obj = JSON.parse(jsonMatch[0]);
+      if(Array.isArray(obj.who)) who = obj.who;
+      else if(typeof obj.who === "string") who = [obj.who];
+      else if(Array.isArray(obj.speakers)) who = obj.speakers;
+    }catch(e){ /* fall through */ }
+  }
+  if(!who.length){
+    const found = t.toLowerCase().match(/\b(max|leo|iris)\b/g);
+    if(found) who = found;
+  }
+  const clean = [];
+  for(const raw of who){
+    const id = String(raw || "").toLowerCase().trim().replace(/[^a-z]/g, "");
+    if(ids.indexOf(id) >= 0 && clean.indexOf(id) < 0) clean.push(id);
+  }
+  if(!clean.length) return [ids.indexOf("max") >= 0 ? "max" : ids[0]];
+  return clean.slice(0, 2);
+}
+
+export function errText(status, body, providerName){
+  let detail = "";
+  try{
+    const j = typeof body === "string" ? JSON.parse(body) : body;
+    detail = j && j.error ? (j.error.message || JSON.stringify(j.error)) : (j && j.message) || "";
+  }catch(e){ detail = String(body || "").slice(0, 200); }
+  detail = String(detail || "").slice(0, 240);
+  let head;
+  if(status === 401 || status === 403) head = "المفتاح مرفوض من " + providerName + ".";
+  else if(status === 404) head = "اسم الموديل مش موجود عند " + providerName + ".";
+  else if(status === 429) head = "وصلت لحد الاستخدام المجاني عند " + providerName + " دلوقتي.";
+  else if(status === 400) head = providerName + " رفض الطلب (400).";
+  else if(status >= 500) head = providerName + " عنده مشكلة في السيرفر (" + status + ").";
+  else head = "المزوّد رجّع خطأ (" + status + ").";
+  return detail ? head + " — " + detail : head;
+}
+
+/* طلب واحد لأي مزوّد بيتكلم OpenAI. بيرجع النص كامل، وبينادي onDelta أثناء التدفق. */
+export async function ask(provider, key, msgs, onDelta, opts){
+  opts = opts || {};
+  const base = String(opts.base || provider.base || "").replace(/\/+$/, "");
+  if(!base) throw new Error("اكتب عنوان الـ API في الإعدادات.");
+  const headers = { "Content-Type":"application/json", "Authorization":"Bearer " + key };
+  if(provider.id === "openrouter"){
+    headers["HTTP-Referer"] = (typeof location !== "undefined" && location.origin) ? location.origin : "https://example.com";
+    headers["X-Title"] = "Thulathi";
+  }
+  const payload = {
+    model: opts.model || provider.model || "",
+    messages: msgs,
+    temperature: typeof opts.temperature === "number" ? opts.temperature : 0.4,
+    stream: true
+  };
+  if(opts.maxTokens) payload.max_tokens = opts.maxTokens;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 180000);
+  let res;
+  try{
+    res = await fetch(base + "/chat/completions", {
+      method:"POST", headers, signal: ctrl.signal, body: JSON.stringify(payload)
+    });
+  }catch(e){
+    clearTimeout(timer);
+    if(e && e.name === "AbortError") throw new Error("المزوّد خد وقت أطول من ٣ دقايق. جرّب تاني.");
+    throw new Error("مش قادر أوصل لـ " + provider.name + ". يا النت قطع يا المزوّد رافض الاتصال من المتصفح.");
+  }
+  if(!res.ok){
+    const t = await res.text();
+    clearTimeout(timer);
+    throw new Error(errText(res.status, t, provider.name));
+  }
+  const ct = res.headers.get("content-type") || "";
+  if(ct.indexOf("event-stream") === -1 || !res.body){
+    const j = await res.json();
+    clearTimeout(timer);
+    const ch = j.choices && j.choices[0];
+    let c = ch && ch.message ? ch.message.content : "";
+    if(Array.isArray(c)) c = c.map(x => (x && x.text) || "").join("");
+    c = String(c || "");
+    if(onDelta) onDelta(c);
+    return { text: c, finish: ch ? ch.finish_reason : "" };
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "", full = "", finish = "";
+  while(true){
+    const r = await reader.read();
+    if(r.done) break;
+    buf += dec.decode(r.value, { stream:true });
+    const parts = buf.split("\n");
+    buf = parts.pop();
+    for(const line of parts){
+      const ln = line.trim();
+      if(!ln || ln.indexOf("data:") !== 0) continue;
+      const data = ln.slice(5).trim();
+      if(data === "[DONE]"){ finish = finish || "stop"; continue; }
+      try{
+        const obj = JSON.parse(data);
+        const ch = obj.choices && obj.choices[0];
+        if(!ch) continue;
+        if(ch.finish_reason) finish = ch.finish_reason;
+        const d = ch.delta || ch.message;
+        let piece = d && d.content;
+        if(Array.isArray(piece)) piece = piece.map(x => (x && x.text) || "").join("");
+        if(piece){ full += piece; if(onDelta) onDelta(full); }
+      }catch(e){ /* سطر ناقص */ }
+    }
+  }
+  clearTimeout(timer);
+  return { text: full, finish };
+}
+
+export function threadToText(msgs, personas){
+  const byId = {};
+  (personas || []).forEach(p => { byId[p.id] = p; });
+  const lines = [];
+  for(const m of msgs || []){
+    const who = m.role === "user" ? "أنا" : ((byId[m.persona] && byId[m.persona].name) || m.name || "شخصية");
+    lines.push("== " + who + " ==");
+    lines.push(m.text || "");
+    lines.push("");
+  }
+  return lines.join("\n");
+}
