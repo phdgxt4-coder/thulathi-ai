@@ -31,7 +31,7 @@ function classify(msgs){
  const q = String(user.content || '');
  const wantsCode = /(كود|دالة|برمج|سكربت|debug|bug|خطأ|ايرور|error|fix|اصلح|صلّح|اكتبلي|api|sql|python|javascript|react|node|regex|class|function)/i.test(q);
  const heavy = wantsCode || /(قارن|حلل|خطة|اشرح بالتفصيل|مراجعة|architecture|design|refactor)/i.test(q) || text.length > 1500;
- const light = !wantsCode && text.length < 220;
+ const light = !wantsCode && text.length < 90 && !/(اعملي|اعمل|خطط|رتب|اكتب|لخص|قارن|حلل|جهز|اقترح|راجع|خطة)/.test(q);
  const reason = wantsCode ? 'code' : heavy ? 'heavy' : light ? 'light' : 'normal';
  return { tier: heavy ? 'best' : (light ? 'bulk' : 'mid'), reason, wantsCode, heavy, light };
 }
