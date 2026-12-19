@@ -39,6 +39,19 @@ async function tg(method, body){
   return { ok: r.ok && j.ok !== false, status: r.status, json: j };
 }
 
+async function askAnswerPath(text){
+  // store first, model only on a miss
+  try{
+    const r = await fetch(ROUTER + '/api/answer?q=' + encodeURIComponent(text));
+    if(r.ok){
+      const j = await r.json();
+      if(j && j.source === 'store' && j.answer) return { source:'store', answer: j.answer };
+      if(j && j.source === 'model' && j.answer) return { source:'model', answer: j.answer };
+    }
+  }catch(e){}
+  return { source:'none', answer:'' };
+}
+
 async function askRouter(text, personaKey){
   const p = PERSONAS[personaKey] || PERSONAS.max;
   const r = await fetch(ROUTER + '/v1/chat/completions', {
@@ -112,7 +125,9 @@ export default async function handler(req, res){
     if(msg && msg.text){
       const who = pickPersona(msg.text);
       const clean = String(msg.text).replace(/^\/(max|leo|iris)\s*/i, '').trim() || msg.text;
-      const answer = await askRouter(clean, who);
+      const via = await askAnswerPath(clean);
+      let answer = via.answer;
+      if(!answer) answer = await askRouter(clean, who);
       const body = answer && answer.trim() ? answer.trim() : 'مش قادر أرد دلوقتي، جرّب تاني بعد شوية.';
       const reply = (body.indexOf('من صنع') === 0) ? body : (PERSONAS[who].name + ':\n' + body);
       await tg('sendMessage', { chat_id: msg.chat.id, text: reply.slice(0, 4000), reply_to_message_id: msg.message_id });
