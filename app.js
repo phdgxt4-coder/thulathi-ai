@@ -475,20 +475,8 @@ async function chooseSpeakers(text){
     const picked = (roomCfg.who || []).filter(id => ids.indexOf(id) >= 0);
     return picked.length ? picked : [ids[0]];
   }
-  const ep = personaEndpoint();
-  const tail = msgs.slice(-6).map(m => (m.role === "user" ? "المستخدم" : (m.name || "شخصية")) + ": " + String(m.text || "").slice(0, 400)).join("\n");
-  let picked = [];
-  try{
-    const out = await ask(ep.provider, ep.key, [
-      { role: "system", content: COORDINATOR_PROMPT },
-      { role: "user", content: "آخر كلام في الغرفة:\n" + (tail || "(لسه فاضية)") + "\n\nالرسالة الجديدة: " + text }
-    ], null, { base: ep.base, model: ep.model, temperature: 0, maxTokens: 700 });
-    const raw = String(out.text || "").toLowerCase();
-    const found = raw.match(/\b(max|leo|iris)\b/g) || [];
-    picked = found.filter((v, i, a) => a.indexOf(v) === i && ids.indexOf(v) >= 0).slice(0, 2);
-  }catch(e){ picked = []; }
-  if(!picked.length) picked = guessSpeakers(text, ids);
-  return picked;
+  /* المنسّق: التخصص أولًا (كود ← ليو، شرح ← إيريس، غير كده ← ماكس)، وسريع من غير طلب زيادة */
+  return guessSpeakers(text, ids);
 }
 
 async function send(){
