@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=62";
+import * as L from "./logic.js?v=64";
 import * as APK from "./apk.js?v=64";
 
 /* ===================== أدوات ===================== */
@@ -460,6 +460,8 @@ function sourcesHtml(tool){
 const MARKER_LINE = /(^|\n)[ \t]*\[\[[^\]\n]{1,140}\]\][ \t]*(?=\n|$)/g;
 function bodyHtml(text, tool){
   text = String(text || "").replace(MARKER_LINE, "$1");
+  text = text.replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "");
+  text = text.replace(/\[\[\/?(?:ابني|عدل|اقرا|ابحث|ملفات|كود|بحث|ملاحظة)[^\]]*\]\]/g, "");
   text = text.replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "");
   text = text.replace(/\[\[\/?(?:ابني|عدل|اقرا|ابحث|ملفات|كود|بحث|ملاحظة)[^\]]*\]\]/g, "");
   const parts = String(text || "").split(/```/);
