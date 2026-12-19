@@ -112,14 +112,81 @@ async function searchDuckDuckGo(q){
   }catch(e){ return null; }
 }
 
+async function searchDDGApi(q){
+  try{
+    const r = await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q));
+    if(!r.ok) return null;
+    const j = await r.json().catch(()=>null);
+    if(!j) return null;
+    const out = [];
+    if(j.AbstractText){
+      out.push({ title: j.Heading || q, url: j.AbstractURL || ('https://duckduckgo.com/?q=' + encodeURIComponent(q)), snippet: j.AbstractText.slice(0, 400) });
+    }
+    for(const t of (j.RelatedTopics || []).slice(0, 6)){
+      const items = t.Topics ? t.Topics : [t];
+      for(const x of items){
+        if(x.Text && x.FirstURL && out.length < 5) out.push({ title: x.Text.slice(0,100), url: x.FirstURL, snippet: x.Text.slice(0,300) });
+      }
+    }
+    return out.length ? out : null;
+  }catch(e){ return null; }
+}
+
+async function searchWikipedia(q){
+  try{
+    const u = 'https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&format=json&srlimit=5';
+    const r = await fetch(u);
+    if(!r.ok) return null;
+    const j = await r.json().catch(()=>null);
+    const items = (j && j.query && j.query.search) || [];
+    if(!items.length) return null;
+    return items.slice(0,5).map(x => ({
+      title: x.title,
+      url: 'https://ar.wikipedia.org/wiki/' + encodeURIComponent(String(x.title).replace(/ /g,'_')),
+      snippet: stripTags(x.snippet || '')
+    }));
+  }catch(e){ return null; }
+}
+
+async function searchMojeek(q){
+  try{
+    const r = await fetch('https://www.mojeek.com/search?q=' + encodeURIComponent(q), {
+      headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)' }
+    });
+    if(!r.ok) return null;
+    const html = await r.text();
+    const out = [];
+    const re = /<a[^>]+class="ob"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+    let m;
+    while((m = re.exec(html)) && out.length < 5){
+      const url = m[1];
+      if(url.indexOf('http') !== 0) continue;
+      out.push({ title: stripTags(m[2]).slice(0,120), url, snippet: '' });
+    }
+    return out.length ? out : null;
+  }catch(e){ return null; }
+}
+
 async function searchWeb(q){
+  const chain = [];
   if(TAVILY_KEY){
     const t = await searchTavily(q);
     if(t && t.length) return { provider:'tavily', results: t };
+    chain.push('tavily');
   }
   const d = await searchDuckDuckGo(q);
   if(d && d.length) return { provider:'duckduckgo', results: d };
-  return { provider:'none', results: [] };
+  chain.push('ddg-html');
+  const da = await searchDDGApi(q);
+  if(da && da.length) return { provider:'duckduckgo-api', results: da };
+  chain.push('ddg-api');
+  const mj = await searchMojeek(q);
+  if(mj && mj.length) return { provider:'mojeek', results: mj };
+  chain.push('mojeek');
+  const wk = await searchWikipedia(q);
+  if(wk && wk.length) return { provider:'wikipedia', results: wk };
+  chain.push('wikipedia');
+  return { provider:'none', results: [], tried: chain };
 }
 
 async function askModel(messages){
