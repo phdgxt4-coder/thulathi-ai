@@ -236,7 +236,7 @@ async function searchSerper(q){
  try{
  const r = await fetch('https://google.serper.dev/search', {
  method:'POST', headers:{ 'X-API-KEY': key, 'Content-Type':'application/json' },
- body: JSON.stringify({ q, num: 10, hl: 'ar' })
+ body: JSON.stringify({ q, num: 10, hl: /[A-Za-z]{3,}/.test(q) ? 'en' : 'ar' })
  });
  if(!r.ok) return { skipped:true, quota: r.status === 429 || r.status === 403, results:null };
  const j = await r.json().catch(()=>null);
@@ -293,7 +293,44 @@ async function bumpSerperCredits(tok){
  }catch(e){}
 }
 
+function queryVariants(q){
+ const t = String(q || '').trim();
+ const out = [t];
+ if(/إصدار|اصدار|نسخة|نسخه|version|release|latest|أحدث|احدث|آخر|اخر/i.test(t)){
+  const latin = (t.match(/[A-Za-z][A-Za-z0-9.+#-]{1,}/g) || []).join(' ');
+  if(latin) out.push(latin + ' latest version release notes');
+  else out.push(t + ' latest version');
+ }
+ return [...new Set(out.filter(Boolean))].slice(0, 2);
+}
+
 async function searchWeb(q){
+ const chain = [];
+ const merged = []; const seen = {};
+ let firstProvider = '';
+ for(const variant of queryVariants(q)){
+  for(const name of SEARCH_ORDER){
+   const p = SEARCHERS[name];
+   if(!p) { chain.push(name + ':unknown'); continue; }
+   const available = p.has ? p.has() : (!p.needsKey || !!process.env[p.needsKey]);
+   if(!available) { chain.push(name + ':no-key'); continue; }
+   let results = null;
+   try{ results = await p.run(variant); }catch(e){ results = null; }
+   if(results && results.length){
+    if(!firstProvider) firstProvider = name;
+    chain.push(name + ':' + (variant === q ? 'q' : 'q2'));
+    for(const r of results){ if(r && r.url && !seen[r.url]){ seen[r.url] = 1; merged.push(r); } }
+    break;
+   }
+   chain.push(name + ':empty');
+  }
+  if(merged.length >= 8) break;
+ }
+ if(merged.length) return { provider: firstProvider, results: merged.slice(0, 8), chain };
+ return { provider:'none', results: [], tried: chain };
+}
+
+async function searchWebLegacy(q){
  const chain = [];
  for(const name of SEARCH_ORDER){
  const p = SEARCHERS[name];
