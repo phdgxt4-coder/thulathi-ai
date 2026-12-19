@@ -453,6 +453,34 @@ async function runTool(call){
   return { type: "code", code: call.code, output: r.output };
 }
 
+
+/* ملاحظات بأشكال تانية غير العلامة الرسمية */
+function looseNotes(text){
+  const notes = [];
+  const keep = [];
+  const lines = String(text || "").split("\n");
+  for(const line of lines){
+    const m = line.match(/^\s*(?:[-*•]\s*)?(?:ملاحظة|ملحوظة|note)\s*[:：]\s*(.+)$/i);
+    if(m && m[1] && m[1].trim().length >= 8){
+      notes.push(m[1].trim().slice(0, 400));
+      continue;
+    }
+    const m2 = line.match(/^\s*\[\[\s*(?:ملاحظة|ملحوظة)\s*\]\]\s*(.+)$/);
+    if(m2 && m2[1] && m2[1].trim().length >= 8){
+      notes.push(m2[1].trim().slice(0, 400));
+      continue;
+    }
+    keep.push(line);
+  }
+  return { text: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), notes };
+}
+
+/* لو الشخصية مسموح لها تشغيل كود وما طلبتش الأداة، نشغّل أول بلوك كود بنفسها */
+function firstJsBlock(text){
+  const m = String(text || "").match(/```(js|javascript)\s*\n([\s\S]*?)```/i);
+  return m ? String(m[2] || "").trim() : "";
+}
+
 /* ================= الإرسال ================= */
 const CODE_RE = /كود|برمج|برمجة|دالة|فانكشن|function|javascript|java\b|python|c\+\+|html|css|api|خطأ|ايرور|error|bug|قاعدة بيانات|database|react|sql|سكربت|script|تست|test/i;
 const TEACH_RE = /اشرح|شرح|يعني إيه|معنى|درس|أفهم|افهم|مفهوم|ذاكر|امتحان|مثال محلول|ازاي بيشتغل|إزاي بيشتغل|اتعلم|تعلم|بتشتغل إزاي/i;
@@ -529,6 +557,14 @@ async function send(){
 
       let toolInfo = null;
       const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
+      if(!first.calls.length && p.allowCode === true){
+        const autoCode = firstJsBlock(out.text || "");
+        if(autoCode){
+          status("بيشغّل الكود…");
+          const r = await runJS(autoCode);
+          toolInfo = { type: "code", code: autoCode, output: r.output };
+        }
+      }
       if(first.calls.length){
         status("بينفّذ الأداة…");
         toolInfo = await runTool(first.calls[0]);
@@ -541,7 +577,9 @@ async function send(){
       }
 
       const parsedNote = extractNote(out.text || "");
-      let finalText = (parsedNote.text || "").trim();
+      const loose = looseNotes(parsedNote.text || "");
+      for(const n of loose.notes) parsedNote.notes.push(n);
+      let finalText = loose.text;
       if(!finalText) finalText = "(مردتش بحاجة)";
       if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
       for(const n of parsedNote.notes){
