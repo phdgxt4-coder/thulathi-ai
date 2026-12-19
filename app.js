@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=65";
-import * as APK from "./apk.js?v=66";
+import * as APK from "./apk.js?v=67";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -824,8 +824,8 @@ function renderSettings(){
   $("setPersonas").innerHTML = list.map(p =>
     '<div class="row srow" data-edit="' + esc(p.id) + '">' + avatar(p) +
       '<span class="grow"><span class="t">' + esc(p.name) + '</span><span class="s">' + esc(p.specialty || "") + "</span></span>" +
-      '<button class="sw' + (p.enabled !== false ? " on" : "") + '" data-enable="' + esc(p.id) + '" role="switch" aria-checked="' + (p.enabled !== false) + '" aria-label="تشغيل ' + esc(p.name) + '"></button></div>'
-  ).join("");
+      '<button class="sw' + (p.enabled !== false ? " on" : "") + '" data-enable="' + esc(p.id) + '" role="switch" aria-checked="' + (p.enabled !== false) + '" aria-label="تشغيل ' + esc(p.name) + '"' + (me && me.role === "admin" ? "" : " disabled") + "></button></div>"
+  ).join("") + (me && me.role === "admin" ? "" : '<div class="row srow"><span class="grow"><span class="s">تشغيل الشخصيات من صلاحيات الأدمن.</span></span></div>');
 
   $("setPerms").innerHTML = PERMS.map(r => {
     const on = prefs[r.key] !== false;
