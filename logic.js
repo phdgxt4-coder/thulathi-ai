@@ -1,3 +1,16 @@
+/* ===== ZYNEX routing contract (for the UI) =====
+   pickPersona(text, preferred, enabledIds) -> persona id
+     preferred: the id the user tapped, or "auto". An explicit id ALWAYS wins (it is never re-routed).
+     Otherwise the whole question is scored by intent (INTENT_RULES): current facts / news / prices /
+     releases / sources -> "ages", code -> "leo", teaching -> "iris", everything else -> "max".
+     A lane needs at least 3 points, so one stray keyword does not flip the answer.
+   pickTeam(text, preferred, enabledIds) -> array of ids, in the order they should answer
+     With an explicit pick it returns exactly [preferred].
+     With "auto" it returns one id, or two when the question needs both ("اكتب كود واشرحه" -> ["leo","iris"]).
+     The UI answers with the first, then feeds that reply into the second so it explains rather than repeats.
+   DEFAULT_PERSONAS below is the fallback list (max, leo, iris, ages); the live list comes from the
+   Firestore personas collection, where each persona carries specialty, colour, permissions and prompt.
+   ================================================ */
 /* ===== منطق خالص، من غير DOM ولا Firebase — يتست من node ===== */
 
 export const PROVIDERS = [
