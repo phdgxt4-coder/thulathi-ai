@@ -12,7 +12,7 @@ import { faceSVG } from "./faces.js";
 import {
   PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
   COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock
-} from "./logic.js";
+} from "./logic.js?v=5";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);

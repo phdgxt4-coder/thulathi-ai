@@ -260,7 +260,8 @@ export function memoryBlock(notes, maxNotes, maxChars){
   const cap = maxNotes || 12;
   const chars = maxChars || 1200;
   const list = (notes || []).slice(0, cap);
-  if(!list.length) return "";
+  const howto = "لو عرفت حاجة جديدة تستاهل تتحفظ (اسم مشروع، قرار، تفضيل، معلومة عن صاحب الحساب)، اكتبها في آخر ردك في سطر لوحده بالشكل ده: " + NOTE_MARK + " النقطة ]]";
+  if(!list.length) return "\n\n" + howto;
   const lines = ["", "ذاكرة الفريق (حاجات اتعلمها انت أو زمايلك في الغرفة قبل كده، استخدمها لو ليها علاقة بالسؤال):"];
   let used = 0;
   for(const n of list){
@@ -271,6 +272,6 @@ export function memoryBlock(notes, maxNotes, maxChars){
     lines.push("- " + t);
   }
   if(lines.length === 2) return "";
-  lines.push("لو عرفت حاجة جديدة تستاهل تتحفظ، اكتبها في آخر ردك في سطر لوحده بالشكل ده: " + NOTE_MARK + " النقطة ]]");
+  lines.push(howto);
   return lines.join("\n");
 }
