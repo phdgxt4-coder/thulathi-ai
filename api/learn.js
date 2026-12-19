@@ -101,7 +101,7 @@ function laneFor(topic){
 }
 
 async function adminToken(){
- const r = await fetch(\`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}\`, {
+ const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
  method: 'POST', headers: { 'Content-Type': 'application/json' },
  body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken: true })
  });
@@ -111,7 +111,7 @@ async function adminToken(){
 }
 
 async function fsList(token, path){
- const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/${path}?pageSize=200\`, {
+ const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/${path}?pageSize=200`, {
  headers: { Authorization: 'Bearer ' + token }
  });
  const j = await r.json().catch(() => ({}));
@@ -120,7 +120,7 @@ async function fsList(token, path){
 }
 
 async function fsWrite(token, id, fields){
- const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}\`, {
+ const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}`, {
  method: 'PATCH',
  headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
  body: JSON.stringify({ fields })
