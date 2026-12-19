@@ -557,7 +557,8 @@ async function send(){
 
       let toolInfo = null;
       const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
-      if(!first.calls.length && p.allowCode === true){
+      try{ window.__zx = { id: p.id, allowCode: p.allowCode, allowSearch: p.allowSearch, calls: first.calls.length, fence: firstJsBlock(out.text || "").length }; }catch(e){}
+      if(!first.calls.length && p.allowCode !== false){
         const autoCode = firstJsBlock(out.text || "");
         if(autoCode){
           status("بيشغّل الكود…");
