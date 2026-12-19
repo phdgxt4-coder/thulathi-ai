@@ -1268,6 +1268,12 @@ document.addEventListener("click", async ev => {
   const b = ev.target.closest("[data-apk-build]");
   const d = ev.target.closest("[data-apk-dl]");
   if(!b && !d) return;
+  const wantJob = (b || d).dataset.apkBuild || (b || d).dataset.apkDl;
+  const cur = APK.apkJob();
+  if(!cur || cur.id !== wantJob){
+    const row = msgs.find(x => x.file && x.file.job === wantJob);
+    APK.apkSetJob({ id: wantJob, name: (row && row.file.name) || "app.apk", files: (row && row.file.files) || 0, state: "ready" });
+  }
   if(!APK.apkJob()){ toast("مفيش ملف مفتوح."); return; }
   if(b){
     b.disabled = true;
