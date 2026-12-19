@@ -523,9 +523,9 @@ export default async function handler(req, res){
  if(!question) return send(res, 400, { error: 'question required' });
 
  const helperMode = String(voice).toLowerCase() === 'helper';
- const ck = norm(question);
+ const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0');
  const hit = CACHE.get(ck);
- if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
+ if(hit && Date.now() - hit.at < CACHE_TTL && String(hit.payload.answer || '').trim() !== NOT_FOUND) return send(res, 200, { ...hit.payload, cached: true });
 
  try{
  let tok = '';
@@ -547,14 +547,15 @@ export default async function handler(req, res){
  let web = { provider: 'none', results: [] };
  if(!smallTalk && !selfQ){
   const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
-  web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
+  web = (await step(searchWeb(question, betterQuery), 5000)) || { provider: 'none', results: [] };
   if(tok) await step(bumpStat(tok, web.provider), 1200);
  }
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const helper = helperMode;
  const skills = helper ? [] : await personaSkills(tok, persona || 'ages');
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
- const idLine = contextLine ? ('\n- انت شغال جوه: ' + String(contextLine).slice(0, 300) + '. لو المستخدم سأل انت مين أو عن التطبيق، عرّف نفسك من السطر ده، ومتقولش إنك مساعد عام ولا تذكر ZYNEX.') : '';
+ const idLine = contextLine ? ('\n- انت شغال جوه: ' + String(contextLine).slice(0, 300) + '. لو المستخدم سأل انت مين أو عن التطبيق، عرّف نفسك من السطر ده، ومتقولش إنك مساعد عام ولا تذكر ZYNEX.'
+  + '\n- أي معلومة عن التطبيق نفسه (وظايفه، أسعاره، مميزاته) خدها من السطر ده وبس. لو السؤال عن التطبيق ومش موجود في السطر، قول صريح إنك مش متأكد ومتألّفش أي ميزة أو رقم.') : '';
  const SYS_SMALLTALK = 'أنت مساعد ودود جوه تطبيق محادثة. رد على التحية أو الشكر أو الكلام العابر بشكل طبيعي وقصير جدًا (سطر أو سطرين)، واسأله تحب تساعد في إيه. ممنوع تدوّر على النت وممنوع تقول «مش لاقي معلومة» وممنوع أي كلام عن البحث.' + ctxLine;
  const SYS_HELPER = 'أنت مساعد ذكي ودود جوه تطبيق محادثة. رد بالعربي وبالمصري، طبيعي ومختصر (٤ سطور كتير عليه)، من غير أي إطار بحث ولا «أنا باحث» ولا ملخص تنفيذي ولا قايمة مصادر، إلا لو المستخدم طلب مصادر صريح. لو معاك نتائج بحث استخدمها في الكلام بشكل طبيعي من غير ما تسمّيها.'
   + '\n- متقولش إنك بتدوّر ولا تنسب لمصادر إلا لو اتطلب منك.';
@@ -569,11 +570,16 @@ export default async function handler(req, res){
  const SYS = smallTalk ? SYS_SMALLTALK : selfQ ? SYS_SELF : (helper ? SYS_HELPER + idLine : SYS_RESEARCHER + idLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
- let answer = cleanAnswer((await step(askModel(messages), 6000)) || '');
+ let answer = cleanAnswer((await step(askModel(messages), 8000)) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
  }
+ if(!smallTalk && /^مفيش في نتائج البحث/.test(String(answer).trim()) && /v?\d+\.\d+/.test(ctx)){
+  const extract = [ { role:'system', content: SYS + '\n- النتائج تحت فيها أرقام إصدارات. اكتب الرقم الظاهر نفسه ومعاه المصدر والتاريخ، ومتقولش إنك مش لاقي.' }, { role:'user', content: userMsg } ];
+  answer = cleanAnswer((await step(askModel(extract), 5000)) || answer);
+ }
+ if(!smallTalk && !answer) answer = 'لقيت نتائج بس الرد اتأخر. جرّب تبعت السؤال تاني بعد لحظة.';
  if(!smallTalk && (isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim()))) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
  if(smallTalk && (!answer || isProcessOnly(answer))) answer = 'أهلاً بيك! تحب أساعدك في إيه؟';
  if(!answer) return send(res, 502, { error: 'no answer' });
@@ -583,7 +589,7 @@ export default async function handler(req, res){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
- CACHE.set(ck, { at: Date.now(), payload });
+ if(String(payload.answer || '').trim() !== NOT_FOUND) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
