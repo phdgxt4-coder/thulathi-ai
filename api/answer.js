@@ -445,10 +445,18 @@ export default async function handler(req, res){
  const url = new URL(req.url, 'http://x');
  let question = url.searchParams.get('q') || '';
  let persona = url.searchParams.get('persona') || '';
+ let storeFlag = url.searchParams.get('store') !== 'false';
+ let voice = url.searchParams.get('voice') || '';
  if(req.method === 'POST'){
  let b = '';
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
- try{ const p = JSON.parse(b || '{}'); question = p.question || question; persona = p.persona || persona; }catch(e){}
+ try{
+  const p = JSON.parse(b || '{}');
+  question = p.question || question;
+  persona = p.persona || persona;
+  if(p.store === false || p.store === 'false') storeFlag = false;
+  if(p.voice) voice = String(p.voice);
+ }catch(e){}
  }
  if(url.searchParams.get('search')){
  const q = url.searchParams.get('search') || '';
@@ -514,15 +522,19 @@ export default async function handler(req, res){
  const web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
  if(tok) await step(bumpStat(tok, web.provider), 1200);
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
- const SYS = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
+ const helper = String(voice).toLowerCase() === 'helper';
+ const skills = helper ? [] : await personaSkills(tok, persona || 'ages');
+ const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
+ const SYS_HELPER = 'أنت مساعد ذكي ودود جوه تطبيق محادثة. رد بالعربي وبالمصري، طبيعي ومختصر (٤ سطور كتير عليه)، من غير أي إطار بحث ولا «أنا باحث» ولا ملخص تنفيذي ولا قايمة مصادر، إلا لو المستخدم طلب مصادر صريح. لو معاك نتائج بحث استخدمها في الكلام بشكل طبيعي من غير ما تسمّيها.'
+  + '\n- متقولش إنك بتدوّر ولا تنسب لمصادر إلا لو اتطلب منك.';
+ const SYS_RESEARCHER = 'أنت ZYNEX، باحث. عندك نتائج بحث حقيقية تحت. مهمتك ترد بإجابة نهائية من النتائج دي، بالعربي وبالمصري، في نقاط قصيرة.'
   + '\nقواعد صارمة:'
   + '\n- ممنوع تكتب أي كلام عن عملية البحث. ممنوع «جاري البحث» أو «دعني أبحث» أو «سأتحقق» أو أي وعد بالبحث. الرد النهائي بس.'
   + '\n- ممنوع أرقام مصادر زي [1] أو [2] أو أي أقواس مراجع أو علامات أدوات. لو عايز تنسب، اكتب اسم المصدر بالكلام: «حسب GitHub Releases».'
   + '\n- لو السؤال عن إصدار أو رقم أو سعر: اكتب الرقم نفسه صريح ومعاه تاريخه لو موجود.'
   + '\n- لو السؤال مقارنة: اذكر كل طرف برقمه/حالته، وبعدين سطر «الفرق» يقول إيه اللي مختلف بالظبط.'
   + '\n- لو النتائج مفيهاش المعلومة: جاوب من معرفتك العامة بشكل عادي ومفيد، وقول في سطر إن ده مش من البحث. أما لو السؤال عن رقم أو سعر أو إصدار أو خبر ومفيش في النتائج، اكتب سطر واحد: مفيش في نتائج البحث معلومة مؤكدة عن ده، ومتخمّنش.';
- const skills = await personaSkills(tok, persona || 'ages');
- const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
+ const SYS = helper ? SYS_HELPER : SYS_RESEARCHER;
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  let answer = cleanAnswer((await step(askModel(messages), 6000)) || '');
@@ -530,11 +542,11 @@ export default async function handler(req, res){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
  }
- if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = NOT_FOUND;
+ if(isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim())) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
+ if(storeFlag && tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.45)){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
  const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
