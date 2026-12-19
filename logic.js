@@ -1,6 +1,9 @@
 /* ===== منطق خالص، من غير DOM ولا Firebase — يتست من node ===== */
 
 export const PROVIDERS = [
+  { id:"zynex", name:"ZYNEX", short:"", vision:false, keyless:true,
+    base:"https://thulathi-ai.vercel.app/v1", model:"",
+    note:"" },
   { id:"google", name:"Google AI Studio", short:"Gemini", vision:true,
     base:"https://generativelanguage.googleapis.com/v1beta/openai/",
     model:"gemini-2.5-flash", keyUrl:"https://aistudio.google.com/apikey",
