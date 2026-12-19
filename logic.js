@@ -155,6 +155,8 @@ export async function ask(provider, key, msgs, onDelta, opts){
   opts = opts || {};
   const base = String(opts.base || provider.base || "").replace(/\/+$/, "");
   if(!base) throw new Error("اكتب عنوان الـ API في الإعدادات.");
+  // لو العنوان كامل لآخر /chat/completions نستخدمه زي ما هو
+  const url = /\/chat\/completions$/.test(base) ? base : base + "/chat/completions";
   const headers = { "Content-Type":"application/json", "Authorization":"Bearer " + key };
   if(provider.id === "openrouter"){
     headers["HTTP-Referer"] = (typeof location !== "undefined" && location.origin) ? location.origin : "https://example.com";
@@ -172,7 +174,7 @@ export async function ask(provider, key, msgs, onDelta, opts){
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 180000);
   let res;
   try{
-    res = await fetch(base + "/chat/completions", {
+    res = await fetch(url, {
       method:"POST", headers, signal: ctrl.signal, body: JSON.stringify(payload)
     });
   }catch(e){
