@@ -3,159 +3,124 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0c11">
+<meta name="theme-color" content="#07070f">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>ZYNEX</title>
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 
 <!-- ===== الدخول ===== -->
-<section id="authView" class="auth" hidden>
+<section id="authView" class="auth">
+  <div class="hero">
+    <div class="hero-logo" id="heroLogo"></div>
+    <h1 class="wordmark">ZYNEX</h1>
+    <p class="hero-sub">ثلاث شخصيات ذكية، في غرفة واحدة</p>
+    <div class="team">
+      <div class="team-faces" id="loginFaces"></div>
+      <div class="team-txt"><b>ماكس · ليو · إيريس</b><span>مستنيينك جوّه</span></div>
+    </div>
+  </div>
+
   <div class="auth-card">
-    <img class="auth-logo" src="logo.png" alt="ZYNEX">
-    <p class="auth-sub">غرفة واحدة، فيها انت وتلات شخصيات</p>
     <div class="seg" role="tablist">
-      <button class="seg-btn on" data-mode="in" type="button">دخول</button>
-      <button class="seg-btn" data-mode="up" type="button">حساب جديد</button>
+      <button class="seg-btn on" data-mode="in" type="button" role="tab">دخول</button>
+      <button class="seg-btn" data-mode="up" type="button" role="tab">حساب جديد</button>
     </div>
     <form id="authForm">
       <label class="fld">
-        <span>البريد</span>
-        <input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" dir="ltr">
+        <span>البريد الإلكتروني</span>
+        <input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@email.com" dir="ltr">
       </label>
       <label class="fld">
         <span>كلمة السر</span>
-        <input id="pass" type="password" autocomplete="current-password" required minlength="6" placeholder="٦ حروف على الأقل">
+        <input id="pass" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••">
       </label>
-      <button id="authBtn" class="btn primary" type="submit">ادخل</button>
+      <button id="authBtn" class="btn-grad" type="submit">ادخل الغرفة</button>
       <p id="authErr" class="err" role="alert"></p>
     </form>
+    <button id="forgotBtn" class="link" type="button">نسيت كلمة السر؟ <b>استرجعها</b></button>
   </div>
-  <p class="auth-foot">مفتاح المزوّد بيتحفظ على جهازك انت بس.</p>
+  <p class="auth-foot">بالمتابعة انت موافق على الشروط وسياسة الخصوصية</p>
 </section>
 
 <!-- ===== التطبيق ===== -->
 <section id="appView" class="app" hidden>
-  <header class="top">
-    <div class="brand-row">
-      <img class="brand-logo" src="logo.png" alt="ZYNEX">
+
+  <!-- الغرفة -->
+  <div class="screen" id="screen-room">
+    <header class="room-head">
       <div id="headFaces" class="head-faces"></div>
-    </div>
-    <div class="top-actions">
-      <button id="themeBtn" class="icon-btn" type="button" aria-label="الوضع الليلي والنهاري">☀️</button>
-      <button id="menuBtn" class="icon-btn" type="button" aria-label="القائمة">☰</button>
-    </div>
-  </header>
+      <div class="head-title">
+        <h2>غرفة الفريق</h2>
+        <span id="headSub">٣ شخصيات متصلة الآن</span>
+      </div>
+      <button id="accountBtn" class="head-logo" type="button" aria-label="حسابك"></button>
+    </header>
 
-  <nav id="personaBar" class="personas" aria-label="أعضاء الغرفة"></nav>
+    <div class="coord-strip">
+      <span class="live-dot"></span>
+      <span><b>المنسّق:</b> <span id="coordText">جاهز — اكتب، وأنا أختار مين يرد</span></span>
+    </div>
 
-  <div class="membar">
-    <button id="memToggle" class="mem-toggle" type="button">🧠 ذاكرة الفريق <span id="memCount" class="badge">0</span></button>
-    <div id="memList" class="mem-list" hidden></div>
+    <main id="chat" class="chat" aria-live="polite"></main>
+
+    <div id="suggest" class="suggest"></div>
+    <div id="status" class="status" hidden></div>
+
+    <footer class="composer">
+      <textarea id="input" rows="1" placeholder="اكتب للفريق... والمنسّق يختار مين يرد" aria-label="رسالتك"></textarea>
+      <button id="sendBtn" class="send" type="button" aria-label="إرسال">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4"/><path d="M10 6l-6 6 6 6"/></svg>
+      </button>
+    </footer>
   </div>
 
-  <main id="chat" class="chat" aria-live="polite"></main>
+  <!-- الذاكرة -->
+  <div class="screen" id="screen-memory" hidden>
+    <header class="page-head">
+      <h2>ذاكرة الفريق</h2>
+      <p>اللي الشخصيات اتعلمته عنك. تقدر تمسح أي حاجة في أي وقت.</p>
+    </header>
+    <div id="memFilters" class="chips"></div>
+    <div id="memCards" class="cards"></div>
+  </div>
 
-  <div id="status" class="status" hidden></div>
+  <!-- الإدارة -->
+  <div class="screen" id="screen-admin" hidden>
+    <header class="page-head">
+      <h2>لوحة الإدارة</h2>
+      <p>عدّل الشخصيات وقيودها وصلاحياتها.</p>
+    </header>
+    <div id="adminTabs" class="ptabs"></div>
+    <div id="adminBody"></div>
+  </div>
 
-  <footer class="composer">
-    <textarea id="input" rows="1" placeholder="اكتب رسالتك…" aria-label="رسالتك"></textarea>
-    <button id="sendBtn" class="send" type="button" aria-label="إرسال">
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+  <!-- التاب بار -->
+  <nav class="tabbar" id="tabbar" aria-label="التنقل">
+    <button class="tab on" data-screen="room" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-4.5A8 8 0 0 1 4 12a8 8 0 0 1 8-8h1a8 8 0 0 1 8 8z"/></svg>
+      <span>الغرفة</span>
     </button>
-  </footer>
+    <button class="tab" data-screen="memory" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+      <span>الذاكرة</span>
+    </button>
+    <button class="tab" data-screen="admin" type="button" id="adminTab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      <span>الإدارة</span>
+    </button>
+  </nav>
 </section>
 
-<!-- ===== القائمة ===== -->
-<div id="menuSheet" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-head"><b>القائمة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
-    <div class="who" id="whoLine"></div>
-    <button class="row" type="button" data-open="settingsSheet">⚙️ الإعدادات والمفتاح</button>
-    <button class="row" type="button" data-open="adminSheet" id="adminRow" hidden>🛡️ لوحة الإدارة</button>
-    <button class="row" type="button" id="exportBtn">⬇️ تصدير المحادثة</button>
-    <button class="row danger" type="button" id="logoutBtn">🚪 خروج</button>
-  </div>
-</div>
-
-<!-- ===== الإعدادات ===== -->
-<div id="settingsSheet" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-head"><b>الإعدادات</b><button class="icon-btn close" type="button" data-close>✕</button></div>
-    <p class="hint">المفتاح بيتحفظ في المتصفح على الجهاز ده بس، ومش بيتبعت لحد غير المزوّد نفسه.</p>
-    <div class="fld">
-      <span>المزوّد</span>
-      <div id="providers" class="providers" role="group" aria-label="المزوّد"></div>
-    </div>
-    <label class="fld">
-      <span>عنوان الـ API (للمخصص بس)</span>
-      <input id="customBase" type="text" dir="ltr" placeholder="https://api.example.com/v1">
-    </label>
-    <label class="fld">
-      <span>الموديل</span>
-      <input id="modelId" type="text" dir="ltr" placeholder="اسم الموديل">
-    </label>
-    <label class="fld">
-      <span>المفتاح</span>
-      <input id="apiKey" type="password" dir="ltr" autocomplete="off" placeholder="sk-…">
-    </label>
-    <p id="provNote" class="hint"></p>
-    <button id="saveSettings" class="btn primary" type="button">حفظ</button>
-  </div>
-</div>
-
-<!-- ===== لوحة الإدارة ===== -->
-<div id="adminSheet" class="sheet" hidden>
-  <div class="sheet-card wide">
-    <div class="sheet-head"><b><img class="mark" src="icon.png" alt=""> لوحة الإدارة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
-
-    <div class="tabs">
-      <button class="tab on" data-tab="personas" type="button">الشخصيات</button>
-      <button class="tab" data-tab="room" type="button">الغرفة</button>
-      <button class="tab" data-tab="memory" type="button">الذاكرة</button>
-      <button class="tab" data-tab="users" type="button">المستخدمين</button>
-      <button class="tab" data-tab="prov" type="button">المزوّدين</button>
-    </div>
-
-    <div class="tab-body" id="tabPersonas">
-      <p class="hint">أي تعديل هنا بيوصل لكل المستخدمين فورًا، من غير رفع الموقع تاني.</p>
-      <div id="personaEditors"></div>
-      <button id="seedBtn" class="btn" type="button" hidden>تهيئة الشخصيات الافتراضية</button>
-    </div>
-
-    <div class="tab-body" id="tabRoom" hidden>
-      <p class="hint">مين يرد على رسايل المستخدم في الغرفة.</p>
-      <div class="radio-list" id="roomModes">
-        <label><input type="radio" name="roomMode" value="auto"> <b>المنسّق يختار</b> — واحد أو اتنين حسب التخصص (الاقتصادي)</label>
-        <label><input type="radio" name="roomMode" value="all"> <b>التلاتة يردوا</b> — كل رسالة بتاخد ٣ طلبات</label>
-        <label><input type="radio" name="roomMode" value="fixed"> <b>أنا أختار</b> — اللي تعلم عليه بس</label>
-      </div>
-      <div id="fixedWho" class="check-list" hidden></div>
-      <button id="saveRoom" class="btn primary" type="button">حفظ</button>
-    </div>
-
-    <div class="tab-body" id="tabMemory" hidden>
-      <p class="hint">كل اللي الشخصيات اتعلمته في الغرفة. تقدر تعدّل أو تحذف أي ملاحظة.</p>
-      <div id="memAdmin"></div>
-    </div>
-
-    <div class="tab-body" id="tabUsers" hidden>
-      <div id="usersList"></div>
-    </div>
-
-    <div class="tab-body" id="tabProv" hidden>
-      <p class="hint">ترتيب المحرّكات اللي البوت بيعتمد عليها لو الأول وقع. ده المكان الوحيد في التطبيق اللي فيه أي حاجة عن الموديلات.</p>
-      <div id="routerList"></div>
-      <p class="hint" style="margin-top:10px">الترتيب الثابت بيتحفظ في متغيّر ROUTER_ORDER على Vercel؛ الزرار هنا بيغيّره فورًا للنسخة الشغالة.</p>
-    </div>
-  </div>
-</div>
-
+<div id="sheetHost"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>

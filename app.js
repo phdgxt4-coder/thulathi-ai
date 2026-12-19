@@ -1,25 +1,29 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword,
-  createUserWithEmailAndPassword, signOut
+  createUserWithEmailAndPassword, signOut, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, collection, query, orderBy, limit,
   onSnapshot, addDoc, updateDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import { faceSVG } from "./faces.js";
+import { faceSVG, BRAIN_SVG } from "./faces.js";
 import {
-  PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
+  DEFAULT_PERSONAS, personaSystemPrompt, buildMessages,
   COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
   parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=7";
+} from "./logic.js?v=8";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s)
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;");
+
+function arNum(n){
+  return String(n).replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
+}
 
 function inlineMd(s){
   let t = esc(s);
@@ -54,58 +58,62 @@ function mdText(chunk){
   return html;
 }
 
-function mdToHtml(raw){
+function codeBlockHtml(lang, code, tool){
+  const label = String(lang || "code"); const head = '<div class="cb-head"><span class="cb-lang">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + "</span>" +
+    (tool ? '<span class="cb-ran">✓ ran</span>' : '<button class="cb-copy" type="button">نسخ</button>') + "</div>";
+  const out = tool
+    ? '<div class="cb-out"><span class="prompt">&gt;</span>' + esc(tool.output || "(مفيش ناتج)") + "</div>"
+    : "";
+  return '<div class="codeblock">' + head + "<pre><code>" + esc(code) + "</code></pre>" + out + "</div>";
+}
+
+function mdToHtml(raw, tool){
   const blocks = String(raw || "").split(/```/);
-  let out = "";
+  let out = "", used = false;
   for(let i = 0; i < blocks.length; i++){
     if(i % 2 === 1){
       const body = blocks[i].replace(/^\n/, "");
       const nl = body.indexOf("\n");
       const lang = nl > -1 ? body.slice(0, nl).trim() : "";
-      const code = nl > -1 ? body.slice(nl + 1) : body;
-      out += '<div class="codeblock"><div class="cb-head"><span>' + esc(lang || "code") +
-        '</span><button class="cb-copy" type="button">نسخ</button></div><pre><code>' +
-        esc(code.replace(/\n$/, "")) + "</code></pre></div>";
+      const code = (nl > -1 ? body.slice(nl + 1) : body).replace(/\n$/, "");
+      let asTool = null;
+      if(tool && tool.type === "code" && !used){
+        const a = code.trim(), b = String(tool.code || "").trim();
+        if(b && (a === b || a.endsWith(b) || b.endsWith(a))){ asTool = tool; used = true; }
+      }
+      out += codeBlockHtml(lang, code, asTool);
     }else{
       out += mdText(blocks[i]);
     }
   }
+  if(tool && tool.type === "code" && !used) out += codeBlockHtml("js", tool.code || "", tool);
   return out;
 }
 
 let toastTimer = null;
 function toast(msg){
   const t = $("toast");
+  if(!t) return;
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3400);
 }
-
 function status(msg){
   const el = $("status");
+  if(!el) return;
   if(!msg){ el.hidden = true; el.textContent = ""; return; }
   el.hidden = false;
   el.textContent = msg;
 }
+function coord(msg){ const el = $("coordText"); if(el) el.textContent = msg; }
 
-/* ================= الإعدادات على الجهاز ================= */
-const LS = "thulathi.v1";
-let settings = { provider: "zynex", keys: {}, models: {}, customBase: "" };
-try{
-  const saved = JSON.parse(localStorage.getItem(LS) || "null");
-  if(saved && typeof saved === "object") settings = Object.assign(settings, saved);
-}catch(e){}
-function saveSettings(){ localStorage.setItem(LS, JSON.stringify(settings)); }
-function currentProvider(){ return providerById(settings.provider); }
-function currentKey(){ return String(settings.keys[settings.provider] || "").trim(); }
-function currentModel(){
-  return String(settings.models[settings.provider] || "").trim() || currentProvider().model || "";
-}
-function currentBase(){
-  const p = currentProvider();
-  return p.custom ? String(settings.customBase || "").trim() : p.base;
-}
+/* ================= محرّك ZYNEX ================= */
+const ROUTER = {
+  id: "zynex", name: "ZYNEX", vision: false, keyless: true,
+  base: "https://thulathi-ai.vercel.app/v1", model: ""
+};
+function personaEndpoint(){ return { provider: ROUTER, base: ROUTER.base, model: "", key: "zynex" }; }
 
 /* ================= Firebase ================= */
 const app = initializeApp(firebaseConfig);
@@ -116,14 +124,16 @@ let uid = null;
 let me = null;
 let personas = [];
 let roomCfg = { mode: "auto", who: ["max"] };
-let allowedProviders = [];
 let msgs = [];
 let notes = [];
-let unsubNotes = null;
 let drafts = [];
+let unsubNotes = null;
 let unsubMsgs = null;
 let busy = false;
 let authMode = "in";
+let screen = "room";
+let memFilter = "all";
+let adminSel = null;
 
 /* ================= الدخول ================= */
 const AUTH_ERRORS = {
@@ -147,7 +157,7 @@ document.querySelectorAll(".seg-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     authMode = btn.dataset.mode;
     document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("on", b === btn));
-    $("authBtn").textContent = authMode === "in" ? "ادخل" : "إنشاء حساب";
+    $("authBtn").textContent = authMode === "in" ? "ادخل الغرفة" : "اعمل الحساب";
     $("pass").autocomplete = authMode === "in" ? "current-password" : "new-password";
     $("authErr").textContent = "";
   });
@@ -175,16 +185,26 @@ $("authForm").addEventListener("submit", async ev => {
   }
 });
 
-$("logoutBtn").addEventListener("click", () => { closeSheets(); signOut(auth); });
+$("forgotBtn").addEventListener("click", async () => {
+  const email = ($("email").value || "").trim();
+  if(!email){ $("authErr").textContent = "اكتب بريدك الأول، وبعدها دوس استرجعها."; return; }
+  try{
+    await sendPasswordResetEmail(auth, email);
+    $("authErr").textContent = "";
+    toast("بعتنا لينك استرجاع على " + email);
+  }catch(e){
+    $("authErr").textContent = authError(e);
+  }
+});
 
 onAuthStateChanged(auth, async user => {
   if(!user){
-    uid = null; me = null; personas = []; msgs = []; drafts = [];
+    uid = null; me = null; personas = []; msgs = []; drafts = []; notes = [];
     if(unsubMsgs){ unsubMsgs(); unsubMsgs = null; }
     if(unsubNotes){ unsubNotes(); unsubNotes = null; }
-    notes = [];
     $("appView").hidden = true;
     $("authView").hidden = false;
+    closeSheets();
     return;
   }
   uid = user.uid;
@@ -215,17 +235,25 @@ onAuthStateChanged(auth, async user => {
   await boot();
 });
 
-/* ================= تحميل الغرفة ================= */
+/* ================= التحميل ================= */
 async function boot(){
-  $("whoLine").innerHTML = esc(me.email || "") +
-    ' <span class="badge' + (me.role === "admin" ? " admin" : "") + '">' +
-    (me.role === "admin" ? "أدمن" : "مستخدم") + "</span><br>المعرّف: " + esc(uid);
-  $("adminRow").hidden = me.role !== "admin";
-
+  const ab = $("accountBtn");
+  if(ab && !ab.innerHTML) ab.innerHTML = BRAIN_SVG;
   await loadPersonas();
   await loadConfig();
+  renderLoginFaces();
+  renderTabs();
+  setScreen("room");
   watchThread();
   watchMemory();
+}
+
+function renderLoginFaces(){
+  const box = $("loginFaces");
+  if(!box || box.dataset.done) return;
+  const list = DEFAULT_PERSONAS;
+  box.innerHTML = list.map(p => faceSVG(p.face || p.id, p.color, 46)).join("");
+  box.dataset.done = "1";
 }
 
 async function loadPersonas(){
@@ -235,106 +263,72 @@ async function loadPersonas(){
   }catch(e){
     personas = [];
   }
-  if(!personas.length && me && me.role === "admin"){
-    $("seedBtn").hidden = false;
-  }
-  renderPersonaBar();
   renderHeaderFaces();
+  const sub = $("headSub");
+  if(sub) sub.textContent = arNum(enabledPersonas().length) + " شخصيات متصلة الآن";
 }
 
 async function loadConfig(){
   try{
     const snap = await getDoc(doc(db, "config", "app"));
     const cfg = snap.exists() ? snap.data() : {};
-    allowedProviders = Array.isArray(cfg.allowedProviders) ? cfg.allowedProviders : [];
     if(cfg.room && cfg.room.mode) roomCfg = { mode: cfg.room.mode, who: cfg.room.who || ["max"] };
   }catch(e){ /* الافتراضي */ }
-  renderProviders();
 }
 
 function enabledPersonas(){
   const list = personas.length ? personas : DEFAULT_PERSONAS;
   return list.filter(p => p.enabled !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
 }
-
+function allPersonas(){
+  return (personas.length ? personas : DEFAULT_PERSONAS).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+}
 function personaById(id){
-  return personas.find(p => p.id === id) || DEFAULT_PERSONAS.find(p => p.id === id) || { id, name: id, color: "#888" };
+  return personas.find(p => p.id === id) || DEFAULT_PERSONAS.find(p => p.id === id) || { id, name: id, color: "#38bdf8" };
 }
 
 function renderHeaderFaces(){
   const box = $("headFaces");
   if(!box) return;
-  box.innerHTML = "";
-  enabledPersonas().forEach(p => {
-    const s = document.createElement("span");
-    s.className = "hf";
-    s.innerHTML = faceSVG(p.face || p.id, p.color || "#888", 26);
-    s.title = p.name + " — " + (p.specialty || "");
-    box.appendChild(s);
+  box.innerHTML = enabledPersonas().map(p => faceSVG(p.face || p.id, p.color || "#38bdf8", 36)).join("");
+}
+
+function renderTabs(){
+  const admin = !!(me && me.role === "admin");
+  const tab = $("adminTab");
+  if(tab) tab.hidden = !admin;
+  const bar = $("tabbar");
+  if(bar) bar.classList.toggle("two", !admin);
+}
+
+/* ================= الشاشات ================= */
+function setScreen(name){
+  if(name === "admin" && !(me && me.role === "admin")) name = "room";
+  screen = name;
+  ["room", "memory", "admin"].forEach(k => {
+    const el = $("screen-" + k);
+    if(el) el.hidden = k !== name;
   });
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.screen === name));
+  if(name === "memory") renderMemory();
+  if(name === "admin") renderAdmin();
+  if(name === "room") scrollDown(true);
 }
-
-function renderPersonaBar(){
-  const bar = $("personaBar");
-  bar.innerHTML = "";
-  enabledPersonas().forEach(p => {
-    const el = document.createElement("div");
-    el.className = "pill";
-    el.innerHTML = faceSVG(p.face || p.id, p.color || "#888", 26) + "<b>" +
-      esc(p.name) + "</b> " + esc(p.specialty || "");
-    bar.appendChild(el);
-  });
-}
-
-/* ================= مزوّد كل شخصية ================= */
-function personaEndpoint(p){
-  const prov = providerById((p && p.provider) || settings.provider);
-  const rawBase = (p && p.base) ? p.base : (prov.custom ? settings.customBase : prov.base);
-  const base = String(rawBase || "").trim();
-  const model = String((p && p.model) || prov.model || "").trim();
-  const key = String(settings.keys[prov.id] || "").trim();
-  return { provider: prov, base, model, key };
-}
-
-function personaProviderLine(){
-  return enabledPersonas().map(p => {
-    const ep = personaEndpoint(p);
-    return esc(p.name) + " ← " + esc(ep.provider.name) + (ep.model ? " (" + esc(ep.model) + ")" : "");
-  }).join(" · ");
-}
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => setScreen(t.dataset.screen));
+});
 
 /* ================= المحادثة ================= */
-function threadCol(){
-  return collection(db, "users", uid, "threads", "main", "messages");
-}
-
-function memoryCol(){
-  return collection(db, "users", uid, "memory");
-}
+function threadCol(){ return collection(db, "users", uid, "threads", "main", "messages"); }
+function memoryCol(){ return collection(db, "users", uid, "memory"); }
 
 function watchMemory(){
   if(unsubNotes) unsubNotes();
-  unsubNotes = onSnapshot(query(memoryCol(), orderBy("ts", "desc"), limit(50)), snap => {
+  unsubNotes = onSnapshot(query(memoryCol(), orderBy("ts", "desc"), limit(80)), snap => {
     notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
-    renderNotes();
-  }, () => { notes = []; renderNotes(); });
-}
-
-function renderNotes(){
-  const box = $("memList");
-  const cnt = $("memCount");
-  if(cnt) cnt.textContent = String(notes.length);
-  if(!box) return;
-  if(!notes.length){ box.innerHTML = '<p class="hint">لسه مفيش حاجة محفوظة. أي شخصية لما تتعلم حاجة بتسجّلها هنا، والتلاتة بيقروا منها.</p>'; return; }
-  box.innerHTML = "";
-  notes.slice(0, 12).forEach(n => {
-    const p = personaById(n.persona);
-    const row = document.createElement("div");
-    row.className = "note";
-    row.innerHTML = '<span class="dot" style="background:' + esc(p.color || "#888") + '"></span><b>' +
-      esc(n.name || p.name) + "</b> " + esc(n.text || "");
-    box.appendChild(row);
-  });
+    if(screen === "memory") renderMemory();
+    if(screen === "admin") renderAdmin();
+  }, () => { notes = []; });
 }
 
 function watchThread(){
@@ -353,11 +347,14 @@ function bubbleNode(m, isDraft){
   const mine = m.role === "user";
   wrap.className = "msg " + (mine ? "user" : "ai");
   if(!mine){
-    const head = document.createElement("div");
-    head.className = "speaker";
     const p = personaById(m.persona);
-    head.innerHTML = faceSVG(p.face || p.id, m.color || p.color || "#888", 22) +
-      '<b style="color:' + esc(m.color || p.color || "#ccc") + '">' + esc(m.name || p.name) + "</b>";
+    const pc = m.color || p.color || "#38bdf8";
+    wrap.style.setProperty("--pc", pc);
+    const head = document.createElement("div");
+    head.className = "msg-head";
+    head.innerHTML = faceSVG(p.face || p.id, pc, 44) +
+      '<div class="msg-who"><b style="color:' + esc(pc) + '">' + esc(m.name || p.name) + "</b>" +
+      "<span>" + esc(p.specialty || "") + "</span></div>";
     wrap.appendChild(head);
   }
   const b = document.createElement("div");
@@ -371,14 +368,7 @@ function bubbleNode(m, isDraft){
   if(isDraft && !m.text){
     b.insertAdjacentHTML("beforeend", '<span class="typing"><i></i><i></i><i></i></span>');
   }else{
-    b.insertAdjacentHTML("beforeend", mdToHtml(m.text));
-  }
-  if(m.tool && m.tool.type === "code"){
-    const box = document.createElement("div");
-    box.className = "codeblock";
-    box.innerHTML = '<div class="cb-head"><span>js</span><button class="cb-copy" type="button">نسخ</button></div><pre><code>' +
-      esc(m.tool.code || "") + '</code></pre><div class="cb-out">الناتج:\n' + esc(m.tool.output || "(مفيش ناتج)") + "</div>";
-    b.appendChild(box);
+    b.insertAdjacentHTML("beforeend", mdToHtml(m.text, m.tool));
   }
   wrap.appendChild(b);
   wrap._body = b;
@@ -392,11 +382,30 @@ function nearBottom(){
 }
 function scrollDown(force){
   const chat = $("chat");
-  if(force || stick) chat.scrollTop = chat.scrollHeight;
+  if(chat && (force || stick)) chat.scrollTop = chat.scrollHeight;
+}
+
+const SUGGESTIONS = [
+  "اشرحلي إزاي بيشتغل الAPI",
+  "اكتبلي كود يرتّب قايمة",
+  "رتبلي يومي"
+];
+function renderSuggestions(){
+  const box = $("suggest");
+  if(!box) return;
+  box.innerHTML = SUGGESTIONS.map(s => '<button class="schip" type="button">' + esc(s) + "</button>").join("");
+  box.querySelectorAll(".schip").forEach(b => {
+    b.addEventListener("click", () => {
+      $("input").value = b.textContent;
+      autosize($("input"));
+      send();
+    });
+  });
 }
 
 function render(){
   const chat = $("chat");
+  if(!chat) return;
   const atBottom = nearBottom();
   chat.innerHTML = "";
   if(!msgs.length && !drafts.length){
@@ -404,20 +413,21 @@ function render(){
     e.className = "empty";
     e.innerHTML = "<b>الغرفة فاضية.</b><br>اكتب أي حاجة: سؤال برمجة، شرح درس، أو تنظيم شغل.<br>المنسّق بيختار مين يرد حسب التخصص.";
     chat.appendChild(e);
+    renderSuggestions();
     return;
   }
-  const all = msgs.concat(drafts);
-  all.forEach(m => {
+  msgs.concat(drafts).forEach(m => {
     const node = bubbleNode(m, !!m.__draft);
     if(m.__draft) m.__node = node;
     chat.appendChild(node);
   });
+  renderSuggestions();
   if(atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
 function updateDraft(d){
   if(!d.__node) return;
-  d.__node._body.innerHTML = mdToHtml(d.text);
+  d.__node._body.innerHTML = mdToHtml(d.text, null);
   scrollDown(false);
 }
 
@@ -437,10 +447,10 @@ function runJS(code, timeoutMs){
 async function runTool(call){
   if(call.type === "search"){
     const results = await searchWeb(call.query);
-    return { type:"search", query: call.query, results };
+    return { type: "search", query: call.query, results };
   }
   const r = await runJS(call.code);
-  return { type:"code", code: call.code, output: r.output };
+  return { type: "code", code: call.code, output: r.output };
 }
 
 /* ================= الإرسال ================= */
@@ -452,13 +462,10 @@ async function chooseSpeakers(text){
     const picked = (roomCfg.who || []).filter(id => ids.indexOf(id) >= 0);
     return picked.length ? picked : [ids[0]];
   }
-  const firstP = enabledPersonas()[0];
-  const ep = firstP ? personaEndpoint(firstP) : { provider: currentProvider(), base: currentBase(), model: currentModel(), key: currentKey() };
-  const key = ep.key || currentKey();
-  if(!key) return [ids.indexOf("max") >= 0 ? "max" : ids[0]];
+  const ep = personaEndpoint();
   const tail = msgs.slice(-6).map(m => (m.role === "user" ? "المستخدم" : (m.name || "شخصية")) + ": " + String(m.text || "").slice(0, 400)).join("\n");
   try{
-    const out = await ask(ep.provider, key, [
+    const out = await ask(ep.provider, ep.key, [
       { role: "system", content: COORDINATOR_PROMPT },
       { role: "user", content: "آخر كلام في الغرفة:\n" + (tail || "(لسه فاضية)") + "\n\nالرسالة الجديدة: " + text }
     ], null, { base: ep.base, model: ep.model, temperature: 0, maxTokens: 80 });
@@ -472,12 +479,6 @@ async function send(){
   const input = $("input");
   const text = input.value.trim();
   if(!text || busy) return;
-  const anyKey = enabledPersonas().some(p => personaEndpoint(p).key);
-  if(!anyKey){
-    openSheet("settingsSheet");
-    toast("حط مفتاح المزوّد الأول، مرة واحدة على الجهاز ده.");
-    return;
-  }
   busy = true;
   $("sendBtn").disabled = true;
   input.value = "";
@@ -489,17 +490,15 @@ async function send(){
     const ref = await addDoc(threadCol(), { role: "user", persona: null, name: "أنا", text, uid, ts: Date.now() });
     history[history.length - 1].id = ref.id;
 
+    coord("بشوف مين يرد…");
     status("المنسّق بيشوف مين يرد…");
     const who = await chooseSpeakers(text);
+    const names = who.map(id => personaById(id).name).join(" و ");
+    coord(names ? "الرد من " + names : "جاهز — اكتب، وأنا أختار مين يرد");
 
     for(const id of who){
       const p = personaById(id);
-      const ep = personaEndpoint(p);
-      if(!ep.key){
-        toast("مفتاح " + ep.provider.name + " مش موجود على الجهاز ده. افتح الإعدادات وحطه، وبعدها ابعت تاني.");
-        status("");
-        continue;
-      }
+      const ep = personaEndpoint();
       const draft = { persona: p.id, name: p.name, color: p.color, text: "", __draft: true };
       drafts.push(draft);
       stick = true;
@@ -517,20 +516,20 @@ async function send(){
         draft.text = "⚠️ " + (e && e.message ? e.message : "حصل خطأ.");
         updateDraft(draft);
         status("");
-        await new Promise(r => setTimeout(r, 1200));
+        await new Promise(r => setTimeout(r, 1400));
         drafts = drafts.filter(d => d !== draft);
         render();
         continue;
       }
-      const parsed = extractNote(out.text || "");
+
       let toolInfo = null;
       const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
       if(first.calls.length){
         status("بينفّذ الأداة…");
         toolInfo = await runTool(first.calls[0]);
         const toolMsgs = apiMsgs.concat([
-          { role:"assistant", content: out.text || "" },
-          { role:"user", content: toolResultText(toolInfo) }
+          { role: "assistant", content: out.text || "" },
+          { role: "user", content: toolResultText(toolInfo) }
         ]);
         out = await ask(ep.provider, ep.key, toolMsgs, t => { draft.text = t; updateDraft(draft); },
           { base: ep.base, model: ep.model, temperature: 0.4 });
@@ -547,7 +546,6 @@ async function send(){
       }
       draft.text = finalText;
       updateDraft(draft);
-      // معرّف ثابت للرد: نفس الرسالة تتحفظ مرة واحدة بس مهما حصل تكرار
       const replyId = ref.id + "_" + p.id;
       const docData = {
         role: "assistant", persona: p.id, name: p.name, color: p.color, text: finalText, uid, ts: Date.now()
@@ -564,13 +562,14 @@ async function send(){
     busy = false;
     $("sendBtn").disabled = false;
     status("");
+    coord("جاهز — اكتب، وأنا أختار مين يرد");
     render();
   }
 }
 
 function autosize(el){
   el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 140) + "px";
+  el.style.height = Math.min(el.scrollHeight, 120) + "px";
 }
 
 $("input").addEventListener("input", ev => autosize(ev.target));
@@ -579,329 +578,205 @@ $("input").addEventListener("keydown", ev => {
   if(ev.key === "Enter" && !ev.shiftKey && !coarse){ ev.preventDefault(); send(); }
 });
 $("sendBtn").addEventListener("click", send);
-
-/* ================= تصدير ================= */
-$("exportBtn").addEventListener("click", () => {
-  const txt = threadToText(msgs, enabledPersonas()) || "الغرفة فاضية.";
-  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "thulathi-" + new Date().toISOString().slice(0, 10) + ".txt";
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  closeSheets();
-});
-
-/* ================= نسخ الكود + التمرير ================= */
-$("chat").addEventListener("click", ev => {
-  const btn = ev.target.closest(".cb-copy");
-  if(!btn) return;
-  const block = btn.closest(".codeblock");
-  const code = block ? block.querySelector("code") : null;
-  if(!code) return;
-  const text = code.innerText;
-  const done = () => { btn.textContent = "اتنسخ"; setTimeout(() => { btn.textContent = "نسخ"; }, 1600); };
-  if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-  }else{
-    fallbackCopy(text, done);
-  }
-});
-
-function fallbackCopy(text, done){
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  try{ document.execCommand("copy"); done(); }catch(e){ toast("مش قادر أنسخ، علم على الكود وانسخه بإيدك."); }
-  ta.remove();
-}
-
 $("chat").addEventListener("scroll", () => { stick = nearBottom(); });
 
-/* ================= الوضع الليلي والنهاري ================= */
-const THEME_KEY = "thulathi.theme";
-function applyTheme(mode){
-  document.documentElement.setAttribute("data-theme", mode);
-  try{ localStorage.setItem(THEME_KEY, mode); }catch(e){}
-  const btn = $("themeBtn");
-  if(btn) btn.textContent = mode === "light" ? "🌙" : "☀️";
+/* ================= الذاكرة ================= */
+const TAG_STYLES = {
+  "مشروع": { c: "#38bdf8" },
+  "تفضيل": { c: "#a78bfa" },
+  "عادة": { c: "#2dd4c0" },
+  "قرار": { c: "#f8b820" },
+  "ملاحظة": { c: "#8b95b5" }
+};
+function tagOf(text){
+  const t = String(text || "");
+  if(/مشروع|تطبيق|موقع|منتج|ZYNEX|zynex/i.test(t)) return "مشروع";
+  if(/بيفضل|بيحب|تفضيل|يفضّل|بيكره|مش بيحب|بتحب|بيستعمل/i.test(t)) return "تفضيل";
+  if(/عادة|كل يوم|بيصحي|روتين|دايمًا|دائماً|صباح/i.test(t)) return "عادة";
+  if(/قرر|قرار|اتفقنا|خلاص|هنعمل|الخطة/i.test(t)) return "قرار";
+  return "ملاحظة";
 }
-(function initTheme(){
-  let saved = null;
-  try{ saved = localStorage.getItem(THEME_KEY); }catch(e){}
-  applyTheme(saved || "dark");
-})();
-
-/* ================= الشرائح ================= */
-function openSheet(id){
-  document.querySelectorAll(".sheet").forEach(s => { if(s.id !== id) s.hidden = true; });
-  $(id).hidden = false;
-  if(id === "adminSheet") fillAdmin();
-  if(id === "settingsSheet") syncSettings();
+function ageOf(ts){
+  const d = Date.now() - Number(ts || 0);
+  const day = 86400000;
+  if(d < day * 0.6) return "النهارده";
+  if(d < day * 1.6) return "امبارح";
+  const n = Math.max(2, Math.round(d / day));
+  return "من " + arNum(n) + " أيام";
 }
-function closeSheets(){ document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; }); }
 
-$("menuBtn").addEventListener("click", () => openSheet("menuSheet"));
-$("memToggle").addEventListener("click", () => {
-  const list = $("memList");
-  list.hidden = !list.hidden;
-  $("memToggle").classList.toggle("open", !list.hidden);
-  if(!list.hidden) renderNotes();
-});
-$("themeBtn").addEventListener("click", () => {
-  const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
-  applyTheme(cur === "light" ? "dark" : "light");
-});
-document.addEventListener("click", ev => {
-  const closer = ev.target.closest("[data-close]");
-  if(closer){ closeSheets(); return; }
-  const opener = ev.target.closest("[data-open]");
-  if(opener){ openSheet(opener.dataset.open); return; }
-  if(ev.target.classList && ev.target.classList.contains("sheet")) closeSheets();
-});
-document.addEventListener("keydown", ev => { if(ev.key === "Escape") closeSheets(); });
-
-/* ================= الإعدادات ================= */
-function isAdminUser(){ return !!(me && me.role === "admin"); }
-
-/* المستخدم العادي مش بيشوف مزوّد ولا مفتاح ولا موديل: كل حاجة بتمشي على بروكسي ZYNEX */
-function renderProviders(){
-  const box = $("providers");
-  if(!box) return;
-  ["apiKey","modelId","customBase","saveSettings"].forEach(id => {
-    const el = $(id);
-    if(el){ const wrap = el.closest("label") || el; wrap.hidden = true; }
+function renderMemory(){
+  const box = $("memCards");
+  const bar = $("memFilters");
+  if(!box || !bar) return;
+  const list = enabledPersonas().length ? enabledPersonas() : DEFAULT_PERSONAS;
+  const counts = {};
+  notes.forEach(n => { counts[n.persona] = (counts[n.persona] || 0) + 1; });
+  const chips = [{ id: "all", name: "الكل", color: "#e9edfb", n: notes.length }]
+    .concat(list.map(p => ({ id: p.id, name: p.name, color: p.color || "#38bdf8", n: counts[p.id] || 0 })));
+  bar.innerHTML = chips.map(c =>
+    '<button class="chip' + (memFilter === c.id ? " on" : "") + '" data-f="' + esc(c.id) + '" type="button">' +
+      '<span class="dot" style="background:' + esc(c.color) + '"></span>' + esc(c.name) +
+      ' <span style="color:#7d87a8;font-weight:600">' + arNum(c.n) + "</span></button>"
+  ).join("");
+  bar.querySelectorAll(".chip").forEach(b => {
+    b.addEventListener("click", () => { memFilter = b.dataset.f; renderMemory(); });
   });
-  settings.provider = "zynex";
-  settings.customBase = "";
-  saveSettings();
-  box.innerHTML = '<div style="color:#8b95a7;font-size:13px;line-height:1.7">ZYNEX — مفيش مفتاح ولا اختيار مزوّد. اكتب وبس.</div>';
-  const note = $("provNote");
-  if(note) note.innerHTML = '<span style="color:#6f7a8d">الردود بتيجي من محرك ZYNEX.</span>';
-}
 
-function visibleProviders(){
-  if(!allowedProviders.length) return PROVIDERS;
-  const list = PROVIDERS.filter(p => allowedProviders.indexOf(p.id) >= 0);
-  return list.length ? list : PROVIDERS;
-}
-
-function syncSettings(){
-  const p = currentProvider();
-  $("customBase").value = settings.customBase || "";
-  $("customBase").parentElement.hidden = !p.custom;
-  $("modelId").value = settings.models[p.id] || "";
-  $("modelId").placeholder = p.model || "اسم الموديل";
-  $("apiKey").value = settings.keys[p.id] || "";
-  $("provNote").innerHTML = esc(p.note || "") +
-    (p.keyUrl ? ' — <a href="' + esc(p.keyUrl) + '" target="_blank" rel="noopener" style="color:#f6b93b">هات مفتاح من هنا</a>' : "") +
-    '<br><span style="color:#6f7a8d">كل شخصية بتستخدم مزوّدها: ' + personaProviderLine() + "</span>";
-}
-
-$("saveSettings").addEventListener("click", () => {
-  const p = currentProvider();
-  settings.customBase = $("customBase").value.trim();
-  settings.models[p.id] = $("modelId").value.trim();
-  settings.keys[p.id] = $("apiKey").value.trim();
-  saveSettings();
-  toast("اتحفظ على الجهاز ده.");
-  closeSheets();
-});
-
-/* ================= لوحة الإدارة ================= */
-document.querySelectorAll(".tab").forEach(t => {
-  t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t));
-    const name = t.dataset.tab;
-    ["personas", "room", "memory", "users", "prov"].forEach(k => {
-      const body = $("tab" + k.charAt(0).toUpperCase() + k.slice(1));
-      if(body) body.hidden = k !== name;
-    });
-    if(name === "users") loadUsers();
-    if(name === "prov") loadRouterList();
-    if(name === "memory") loadMemoryAdmin();
-  });
-});
-
-async function fillAdmin(){
-  if(me.role !== "admin") return;
-  renderPersonaEditors();
-  renderRoomAdmin();
-  renderProvToggles();
-}
-
-function renderPersonaEditors(){
-  const box = $("personaEditors");
-  box.innerHTML = "";
-  if(!personas.length){
-    box.innerHTML = '<p class="hint">مفيش شخصيات في قاعدة البيانات. دوس «تهيئة الشخصيات الافتراضية».</p>';
-    $("seedBtn").hidden = false;
+  const shown = memFilter === "all" ? notes : notes.filter(n => n.persona === memFilter);
+  if(!shown.length){
+    box.innerHTML = '<p class="empty-note">لسه مفيش حاجة محفوظة هنا.<br>أي شخصية لما تتعلم حاجة عنك بتسجّلها، والتلاتة بيقروا منها.</p>';
     return;
   }
-  $("seedBtn").hidden = true;
-  personas.slice().sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(p => {
+  box.innerHTML = "";
+  shown.forEach(n => {
+    const p = personaById(n.persona);
+    const tag = n.tag || tagOf(n.text);
+    const col = (TAG_STYLES[tag] || TAG_STYLES["ملاحظة"]).c;
     const card = document.createElement("div");
-    card.className = "pcard";
+    card.className = "card";
     card.innerHTML =
-      '<h4><span class="dot" style="background:' + esc(p.color || "#888") + '"></span>' + esc(p.name) + "</h4>" +
-      '<div class="grid2">' +
-        '<label class="fld"><span>الاسم</span><input data-f="name" type="text" value="' + esc(p.name || "") + '"></label>' +
-        '<label class="fld"><span>التخصص</span><input data-f="specialty" type="text" value="' + esc(p.specialty || "") + '"></label>' +
+      '<div class="card-top">' +
+        faceSVG(p.face || p.id, p.color || "#38bdf8", 44) +
+        '<div class="card-who"><b style="color:' + esc(p.color || "#38bdf8") + '">' + esc(n.name || p.name) + "</b>" +
+        "<span>" + esc(ageOf(n.ts)) + "</span></div>" +
+        '<span class="tag" style="border-color:' + col + '66;color:' + col + ';background:' + col + '14">' + esc(tag) + "</span>" +
       "</div>" +
-      '<div class="grid2">' +
-        '<label class="fld"><span>اللون</span><input data-f="color" type="color" value="' + esc(p.color || "#888888") + '" style="height:42px;padding:4px"></label>' +
-        '<label class="fld"><span>الترتيب</span><input data-f="order" type="number" value="' + Number(p.order || 0) + '"></label>' +
-      "</div>" +
-      '<div class="grid2">' +
-        '<label class="fld"><span>المزوّد</span><select data-f="provider" class="sel">' +
-          PROVIDERS.map(x => '<option value="' + esc(x.id) + '"' + ((p.provider || "google") === x.id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") +
-        "</select></label>" +
-        '<label class="fld"><span>الموديل</span><input data-f="model" type="text" dir="ltr" value="' + esc(p.model || "") + '" placeholder="' + esc(providerById(p.provider || "google").model || "اسم الموديل") + '"></label>' +
-      "</div>" +
-      '<label class="fld"><span>عنوان الـ API (اختياري، بدل عنوان المزوّد)</span><input data-f="base" type="text" dir="ltr" value="' + esc(p.base || "") + '" placeholder="' + esc(providerById(p.provider || "google").base) + '"></label>' +
-      '<label class="fld"><span>التعريف (system prompt)</span><textarea data-f="systemPrompt" class="sys">' + esc(p.systemPrompt || "") + "</textarea></label>" +
-      '<label class="fld"><span>القيود والصلاحيات (فاضية = مفيش قيود)</span><textarea data-f="constraints" class="sys" style="min-height:64px" placeholder="سيبه فاضي ومفيش حاجة ممنوعة">' + esc(p.constraints || "") + "</textarea></label>" +
-      '<div class="grid2">' +
-        '<label class="check-list" style="display:block"><input type="checkbox" data-f="enabled"' + (p.enabled !== false ? " checked" : "") + "> مفعّلة</label>" +
-        '<label class="check-list" style="display:block"><input type="checkbox" data-f="allowSearch"' + (p.allowSearch === true ? " checked" : "") + "> تبحث في النت</label>" +
-      "</div>" +
-      '<label class="check-list" style="display:block;margin-top:8px"><input type="checkbox" data-f="allowCode"' + (p.allowCode === true ? " checked" : "") + "> تشغّل كود</label>" +
-      '<button class="btn primary" type="button" data-save="' + esc(p.id) + '" style="margin-top:10px">حفظ ' + esc(p.name) + "</button>";
-    card.querySelector("[data-save]").addEventListener("click", async ev => {
-      const btn = ev.currentTarget;
-      const data = {};
-      card.querySelectorAll("[data-f]").forEach(inp => {
-        const f = inp.dataset.f;
-        if(f === "order") data.order = Number(inp.value || 0);
-        else if(f === "enabled") data.enabled = inp.checked;
-        else if(f === "allowSearch") data.allowSearch = inp.checked;
-        else if(f === "allowCode") data.allowCode = inp.checked;
-        else data[f] = inp.value;
-      });
-      btn.disabled = true;
+      '<div class="card-body">' + esc(n.text || "") + "</div>" +
+      '<button class="del" type="button"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg> امسح</button>';
+    card.querySelector(".del").addEventListener("click", async () => {
       try{
-        await setDoc(doc(db, "personas", p.id), data, { merge: true });
-        await loadPersonas();
-        renderPersonaEditors();
-        toast("اتحفظ. التغيير شغال دلوقتي لكل المستخدمين.");
-      }catch(e){
-        toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
-      }finally{
-        btn.disabled = false;
-      }
+        await deleteDoc(doc(db, "users", uid, "memory", n.id));
+        notes = notes.filter(x => x.id !== n.id);
+        renderMemory();
+        toast("اتمسحت.");
+      }catch(e){ toast("مش قادر أمسح: " + ((e && e.message) || "خطأ")); }
     });
     box.appendChild(card);
   });
 }
 
-$("seedBtn").addEventListener("click", async () => {
-  try{
-    for(const p of DEFAULT_PERSONAS){
-      await setDoc(doc(db, "personas", p.id), p, { merge: true });
-    }
-    await setDoc(doc(db, "config", "app"), {
-      allowedProviders: PROVIDERS.map(p => p.id),
-      room: { mode: "auto", who: ["max"] }
-    }, { merge: true });
-    await loadPersonas();
-    await loadConfig();
-    renderPersonaEditors();
-    toast("الشخصيات جاهزة.");
-  }catch(e){
-    toast("مش قادر: " + ((e && e.message) || "خطأ"));
+/* ================= الإدارة ================= */
+const COLORS = ["#f8b820", "#2dd4c0", "#f472b6", "#a78bfa", "#38bdf8"];
+
+function renderAdmin(){
+  if(!(me && me.role === "admin")) return;
+  const tabs = $("adminTabs");
+  const body = $("adminBody");
+  if(!tabs || !body) return;
+  const list = allPersonas();
+  if(!adminSel || !list.some(p => p.id === adminSel)) adminSel = list[0] ? list[0].id : null;
+  tabs.innerHTML = list.map(p =>
+    '<button class="ptab' + (p.id === adminSel ? " on" : "") + '" data-p="' + esc(p.id) + '" type="button">' +
+      faceSVG(p.face || p.id, p.color || "#38bdf8", 40) + "<span>" + esc(p.name) + "</span></button>"
+  ).join("");
+  tabs.querySelectorAll(".ptab").forEach(b => {
+    b.addEventListener("click", () => { adminSel = b.dataset.p; renderAdmin(); });
+  });
+  if(!list.length){
+    body.innerHTML = '<p class="hint">مفيش شخصيات في قاعدة البيانات.</p>';
+    return;
   }
-});
+  const p = list.find(x => x.id === adminSel);
+  const color = p.color || "#38bdf8";
+  body.innerHTML =
+    '<div class="section">' +
+      "<h3>الهوية</h3>" +
+      '<div class="grid2">' +
+        '<label class="fld"><span>الاسم</span><input data-f="name" type="text" value="' + esc(p.name || "") + '"></label>' +
+        '<label class="fld"><span>الدور</span><input data-f="specialty" type="text" value="' + esc(p.specialty || "") + '"></label>' +
+      "</div>" +
+      '<div class="fld"><span>لون الشخصية</span><div class="swatches" id="swatches">' +
+        COLORS.map(c => '<button class="sw' + (c.toLowerCase() === String(color).toLowerCase() ? " on" : "") +
+          '" data-c="' + c + '" type="button" style="background:' + c + '" aria-label="' + c + '"></button>').join("") +
+      "</div></div>" +
+      '<label class="fld"><span>تعليمات الشخصية</span>' +
+        '<textarea data-f="systemPrompt" class="sys">' + esc(p.systemPrompt || "") + "</textarea></label>" +
+      '<details class="more" style="background:rgba(9,11,22,.55)"><summary>قيود إضافية (اختياري)</summary>' +
+        '<div class="more-body"><textarea data-f="constraints" class="sys" style="min-height:80px" placeholder="سيبه فاضي ومفيش حاجة ممنوعة">' + esc(p.constraints || "") + "</textarea></div></details>" +
+    "</div>" +
+    '<div class="section">' +
+      "<h3>الصلاحيات</h3>" +
+      '<div class="toggle-row"><span>البحث في الإنترنت</span><button class="sw-btn' + (p.allowSearch === true ? " on" : "") + '" data-t="allowSearch" type="button" aria-label="البحث في الإنترنت"></button></div>' +
+      '<div class="toggle-row"><span>تشغيل الكود</span><button class="sw-btn' + (p.allowCode === true ? " on" : "") + '" data-t="allowCode" type="button" aria-label="تشغيل الكود"></button></div>' +
+      '<div class="toggle-row"><span>مفعّلة في الغرفة</span><button class="sw-btn' + (p.enabled !== false ? " on" : "") + '" data-t="enabled" type="button" aria-label="مفعّلة"></button></div>' +
+    "</div>" +
+    '<div class="section" id="adminMore">' +
+      "<h3>أدوات الإدارة</h3>" +
+      '<details class="more"><summary>الغرفة — مين يرد</summary><div class="more-body" id="roomModes"></div></details>' +
+      '<details class="more"><summary>المستخدمين</summary><div class="more-body" id="usersList"><p class="hint">بيحمّل…</p></div></details>' +
+      '<details class="more"><summary>كل ملاحظات الذاكرة</summary><div class="more-body" id="memAdmin"></div></details>' +
+    "</div>" +
+    '<div class="savebar"><button class="btn-teal" id="savePersona" type="button">تم الحفظ</button></div>';
+
+  const card = body;
+  card.querySelectorAll("#swatches .sw").forEach(sw => {
+    sw.addEventListener("click", () => {
+      card.querySelectorAll("#swatches .sw").forEach(x => x.classList.toggle("on", x === sw));
+      card.dataset.color = sw.dataset.c;
+    });
+  });
+  card.dataset.color = color;
+  card.querySelectorAll(".sw-btn").forEach(btn => {
+    btn.addEventListener("click", () => btn.classList.toggle("on"));
+  });
+
+  $("savePersona").addEventListener("click", async ev => {
+    const btn = ev.currentTarget;
+    const data = { color: card.dataset.color || color };
+    card.querySelectorAll("[data-f]").forEach(inp => { data[inp.dataset.f] = inp.value; });
+    card.querySelectorAll(".sw-btn").forEach(b => { data[b.dataset.t] = b.classList.contains("on"); });
+    btn.disabled = true;
+    try{
+      await setDoc(doc(db, "personas", p.id), data, { merge: true });
+      await loadPersonas();
+      renderAdmin();
+      toast("اتحفظ. التغيير شغال دلوقتي لكل المستخدمين.");
+    }catch(e){
+      toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
+      btn.disabled = false;
+    }
+  });
+
+  renderRoomAdmin();
+  const det = card.querySelectorAll("#adminMore details.more");
+  det[1].addEventListener("toggle", () => { if(det[1].open) loadUsers(); });
+  det[2].addEventListener("toggle", () => { if(det[2].open) loadMemoryAdmin(); });
+}
 
 function renderRoomAdmin(){
   const box = $("roomModes");
-  box.querySelectorAll("input[name=roomMode]").forEach(r => { r.checked = r.value === roomCfg.mode; });
-  const who = $("fixedWho");
-  who.innerHTML = "";
-  enabledPersonas().forEach(p => {
-    const label = document.createElement("label");
-    label.innerHTML = '<input type="checkbox" value="' + esc(p.id) + '"' + ((roomCfg.who || []).indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name) + " — " + esc(p.specialty || "");
-    who.appendChild(label);
-  });
-  who.hidden = roomCfg.mode !== "fixed";
-  box.querySelectorAll("input[name=roomMode]").forEach(r => {
-    r.onchange = () => { who.hidden = r.value !== "fixed" || !r.checked; };
-  });
-}
-
-$("saveRoom").addEventListener("click", async () => {
-  const mode = (document.querySelector("input[name=roomMode]:checked") || {}).value || "auto";
-  const who = Array.from($("fixedWho").querySelectorAll("input:checked")).map(i => i.value);
-  try{
-    await setDoc(doc(db, "config", "app"), { room: { mode, who } }, { merge: true });
-    roomCfg = { mode, who };
-    toast("اتحفظ.");
-  }catch(e){
-    toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
-  }
-});
-
-/* ====== قائمة المحرّكات (أدمن فقط): ترتيب الفشل الاحتياطي ====== */
-const ROUTER_URL = "https://thulathi-ai.vercel.app";
-
-async function loadRouterList(){
-  const box = $("routerList");
   if(!box) return;
-  box.innerHTML = '<p class="hint">بيحمّل…</p>';
-  let data;
-  try{
-    const r = await fetch(ROUTER_URL + "/health", { cache: "no-store" });
-    data = await r.json();
-  }catch(e){
-    box.innerHTML = '<p class="hint">مش قادر أوصل للراوتر دلوقتي.</p>';
-    return;
-  }
-  const order = (data && data.order) || [];
-  box.innerHTML = "";
-  order.forEach((p, i) => {
-    const row = document.createElement("div");
-    row.className = "prov";
-    row.style.cssText = "display:flex;align-items:center;gap:10px;justify-content:space-between;margin:6px 0;padding:10px;cursor:default";
-    const state = p.disabled ? "موقوف" : (p.configured ? "جاهز" : "من غير مفتاح");
-    row.innerHTML = '<span style="flex:1">' + (i+1) + ". <b>" + esc(p.label) + "</b> — " + esc(p.model || "") +
-      ' <span style="color:' + (p.configured && !p.disabled ? "#4ade80" : "#8b95a7") + '">' + state + "</span></span>";
-    const up = document.createElement("button");
-    up.type = "button"; up.className = "btn"; up.textContent = "▲";
-    up.disabled = i === 0;
-    up.onclick = () => moveRouter(i, -1, order);
-    const down = document.createElement("button");
-    down.type = "button"; down.className = "btn"; down.textContent = "▼";
-    down.disabled = i === order.length - 1;
-    down.onclick = () => moveRouter(i, 1, order);
-    row.appendChild(up); row.appendChild(down);
-    box.appendChild(row);
-  });
-}
+  const modes = [
+    { v: "auto", t: "المنسّق يختار", d: "واحد أو اتنين حسب التخصص" },
+    { v: "all", t: "التلاتة يردوا", d: "كل رسالة تاخد ٣ ردود" },
+    { v: "fixed", t: "أنا أختار", d: "اللي تعلم عليه بس" }
+  ];
+  box.innerHTML = '<div class="radio-list">' + modes.map(m =>
+    '<label><input type="radio" name="roomMode" value="' + m.v + '"' + (roomCfg.mode === m.v ? " checked" : "") + "> <b>" + m.t + "</b> — " + m.d + "</label>"
+  ).join("") + "</div>" +
+  '<div class="check-list" id="fixedWho"' + (roomCfg.mode === "fixed" ? "" : " hidden") + ">" +
+    enabledPersonas().map(p => '<label><input type="checkbox" value="' + esc(p.id) + '"' + ((roomCfg.who || []).indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name) + "</label>").join("") +
+  "</div>" +
+  '<button class="btn primary" id="saveRoom" type="button" style="width:100%;margin-top:10px">حفظ</button>';
 
-async function moveRouter(i, dir, order){
-  const ids = order.map(p => p.id);
-  const j = i + dir;
-  if(j < 0 || j >= ids.length) return;
-  const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
-  try{
-    const r = await fetch(ROUTER_URL + "/admin/route", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ order: ids })
-    });
-    if(r.status === 503 || r.status === 403){
-      toast("الترتيب بيتغيّر من إعدادات Vercel (ROUTER_ORDER).");
-      return;
-    }
-  }catch(e){}
-  loadRouterList();
+  box.querySelectorAll("input[name=roomMode]").forEach(r => {
+    r.onchange = () => { const w = $("fixedWho"); if(w) w.hidden = r.value !== "fixed"; };
+  });
+  $("saveRoom").addEventListener("click", async () => {
+    const mode = (document.querySelector("input[name=roomMode]:checked") || {}).value || "auto";
+    const who = Array.from($("fixedWho").querySelectorAll("input:checked")).map(i => i.value);
+    try{
+      await setDoc(doc(db, "config", "app"), { room: { mode, who } }, { merge: true });
+      roomCfg = { mode, who };
+      toast("اتحفظ.");
+    }catch(e){ toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ")); }
+  });
 }
 
 async function loadMemoryAdmin(){
   const box = $("memAdmin");
+  if(!box) return;
   box.innerHTML = '<p class="hint">بيحمّل…</p>';
   try{
     const snap = await getDocs(query(memoryCol(), orderBy("ts", "desc"), limit(100)));
@@ -912,35 +787,24 @@ async function loadMemoryAdmin(){
       const p = personaById(n.persona);
       const row = document.createElement("div");
       row.className = "pcard";
-      row.innerHTML = '<h4><span class="dot" style="background:' + esc(p.color || "#888") + '"></span>' +
-        esc(n.name || p.name) + ' <span class="badge">' + esc(new Date(n.ts || 0).toLocaleString("ar-EG")) + "</span></h4>" +
-        '<label class="fld"><span>الملاحظة</span><input data-nf type="text" value="' + esc(n.text || "") + '"></label>';
-      const save = document.createElement("button");
-      save.className = "mini";
-      save.textContent = "حفظ";
-      save.onclick = async () => {
+      row.innerHTML = "<h4 style='margin:0 0 8px;font-size:13px'><span class='dot' style='display:inline-block;width:8px;height:8px;border-radius:50%;background:" + esc(p.color || "#888") + "'></span> " +
+        esc(n.name || p.name) + ' <span class="badge">' + esc(new Date(n.ts || 0).toLocaleDateString("ar-EG")) + "</span></h4>" +
+        '<input data-nf type="text" value="' + esc(n.text || "") + '">' +
+        '<div style="margin-top:8px;display:flex;gap:8px"><button class="mini" data-save type="button">حفظ</button><button class="mini danger" data-del type="button">حذف</button></div>';
+      row.querySelector("[data-save]").onclick = async () => {
         try{
           await updateDoc(doc(db, "users", uid, "memory", d.id), { text: row.querySelector("[data-nf]").value });
           toast("اتحفظت.");
-          loadMemoryAdmin();
         }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
       };
-      const del = document.createElement("button");
-      del.className = "mini danger";
-      del.style.marginInlineStart = "8px";
-      del.textContent = "حذف";
-      del.onclick = async () => {
+      row.querySelector("[data-del]").onclick = async () => {
         try{
           await deleteDoc(doc(db, "users", uid, "memory", d.id));
-          toast("اتحذفت.");
+          notes = notes.filter(x => x.id !== d.id);
           loadMemoryAdmin();
+          toast("اتحذفت.");
         }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
       };
-      const bar = document.createElement("div");
-      bar.style.marginTop = "8px";
-      bar.appendChild(save);
-      bar.appendChild(del);
-      row.appendChild(bar);
       box.appendChild(row);
     });
   }catch(e){
@@ -950,6 +814,7 @@ async function loadMemoryAdmin(){
 
 async function loadUsers(){
   const box = $("usersList");
+  if(!box) return;
   box.innerHTML = '<p class="hint">بيحمّل…</p>';
   try{
     const snap = await getDocs(collection(db, "users"));
@@ -983,3 +848,71 @@ async function loadUsers(){
     box.innerHTML = '<p class="hint">مش قادر أقرا المستخدمين: ' + esc((e && e.message) || "") + "</p>";
   }
 }
+
+/* ================= شيت الحساب ================= */
+function openSheet(html){
+  const host = $("sheetHost");
+  host.innerHTML = '<div class="sheet"><div class="sheet-card">' + html + "</div></div>";
+  host.querySelector(".sheet").addEventListener("click", ev => {
+    if(ev.target.classList.contains("sheet")) closeSheets();
+  });
+  host.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
+}
+function closeSheets(){ const host = $("sheetHost"); if(host) host.innerHTML = ""; }
+
+$("accountBtn").addEventListener("click", () => {
+  const role = me && me.role === "admin" ? "أدمن" : "مستخدم";
+  openSheet(
+    '<div class="sheet-head"><b>حسابك</b><button class="icon-btn" data-close type="button">✕</button></div>' +
+    '<div class="who">' + esc((me && me.email) || "") + ' <span class="badge' + (role === "أدمن" ? " admin" : "") + '">' + role + "</span></div>" +
+    '<button class="row" type="button" id="exportBtn">⬇️ تصدير المحادثة</button>' +
+    '<button class="row danger" type="button" id="logoutBtn">🚪 خروج</button>'
+  );
+  $("logoutBtn").addEventListener("click", () => { closeSheets(); signOut(auth); });
+  $("exportBtn").addEventListener("click", exportThread);
+});
+
+function exportThread(){
+  const txt = threadToText(msgs, enabledPersonas()) || "الغرفة فاضية.";
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "zynex-" + new Date().toISOString().slice(0, 10) + ".txt";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  closeSheets();
+}
+
+document.addEventListener("keydown", ev => { if(ev.key === "Escape") closeSheets(); });
+
+/* ================= نسخ الكود ================= */
+$("chat").addEventListener("click", ev => {
+  const btn = ev.target.closest(".cb-copy");
+  if(!btn) return;
+  const block = btn.closest(".codeblock");
+  const code = block ? block.querySelector("code") : null;
+  if(!code) return;
+  const text = code.innerText;
+  const done = () => { btn.textContent = "اتنسخ"; setTimeout(() => { btn.textContent = "نسخ"; }, 1600); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  }else{
+    fallbackCopy(text, done);
+  }
+});
+function fallbackCopy(text, done){
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try{ document.execCommand("copy"); done(); }catch(e){ toast("مش قادر أنسخ، علم على الكود وانسخه بإيدك."); }
+  ta.remove();
+}
+
+/* ================= إقلاع الواجهة ================= */
+if(!$("heroLogo").innerHTML) $("heroLogo").innerHTML = BRAIN_SVG;
+renderLoginFaces();
+renderSuggestions();
