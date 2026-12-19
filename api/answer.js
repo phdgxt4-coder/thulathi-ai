@@ -28,13 +28,17 @@ const norm = (s) => String(s||'').toLowerCase()
  .replace(/[\u064B-\u065F\u0670]/g,'').replace(/[إأآا]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
  .replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
 
+/* توكن واحد لكل نسخة من الدالة: تسجيل الدخول كل طلب كان بيضرب حد Firebase */
+let TOKEN_CACHE = { tok: '', exp: 0 };
 async function token(){
+ if(TOKEN_CACHE.tok && Date.now() < TOKEN_CACHE.exp) return TOKEN_CACHE.tok;
  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
  method:'POST', headers:{'Content-Type':'application/json'},
  body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken:true })
  });
  const j = await r.json().catch(()=>({}));
  if(!r.ok) throw new Error('auth');
+ TOKEN_CACHE = { tok: j.idToken, exp: Date.now() + 45 * 60 * 1000 };
  return j.idToken;
 }
 
