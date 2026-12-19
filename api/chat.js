@@ -69,7 +69,9 @@ function readBody(req) {
  });
 }
 
+let FORCE429 = [];
 async function attemptModel(providerId, body, model) {
+ if (FORCE429.includes(model)) return { ok: false, status: 429, error: 'forced-429 (test hook)', model, provider: providerId };
  const d = DEFS[providerId];
  const ac = new AbortController();
  const to = setTimeout(() => ac.abort(), 25000);
@@ -87,6 +89,36 @@ async function attemptModel(providerId, body, model) {
  if (!r.ok) { const t = await r.text().catch(() => ''); return { ok: false, status: r.status, error: t.slice(0, 300), model }; }
  return { ok: true, stream: r.body, model, provider: providerId };
  } catch (e) { clearTimeout(to); return { ok: false, status: 0, error: String(e && e.message || e), model, provider: providerId }; }
+}
+
+/* عدّاد استخدام الموديلات في نفس مستند إحصاءات اليوم */
+async function bumpModel(model){
+ try{
+  const tok = await learnerToken();
+  if(!tok) return;
+  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
+  const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9-]/g, '_');
+  await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents:commit`, {
+   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`,
+    fieldTransforms:[ { fieldPath: key, increment:{ integerValue:'1' } } ] } } ] })
+  });
+ }catch(e){}
+}
+
+async function bestUsedToday(){
+ try{
+  const tok = await learnerToken();
+  if(!tok) return 0;
+  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`, { headers:{ Authorization:'Bearer ' + tok } });
+  if(!r.ok) return 0;
+  const j = await r.json().catch(()=>null);
+  const f = (j && j.fields) || {};
+  let n = 0;
+  for(const k of Object.keys(f)){ if(k.startsWith('m_')) n += Number(f[k].integerValue || 0); }
+  return n;
+ }catch(e){ return 0; }
 }
 
 const POLICY = 'أنت ZYNEX، مساعد برمجي جوه تطبيق آمن بساندبوكس معزول. كتابة أكواد للتحقق من كلمة السر، الهاش، فحص الأمان، التحقق من المدخلات، وتشغيلها في الساندبوكس هو شغل هندسي عادي ومفيد ومطلوب. الرفض في الحالات دي غلط. اكتب الكود كامل وجاهز للتشغيل.';
@@ -173,6 +205,7 @@ export default async function handler(req, res) {
  }
  if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' });
  let p; try { p = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'bad json' }); }
+ FORCE429 = String(req.headers['x-zynex-force429'] || '').split(',').map(x => x.trim()).filter(Boolean);
  const body = { messages: Array.isArray(p.messages) ? p.messages : [] };
  if (typeof p.temperature === 'number') body.temperature = p.temperature;
  if (typeof p.max_tokens === 'number') body.max_tokens = p.max_tokens;
