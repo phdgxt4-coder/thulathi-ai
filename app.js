@@ -606,8 +606,8 @@ const FILE_STATE = {
   opening: "بيفك الملف…",
   ready: "مفكوك",
   built: "النسخة جاهزة",
-  error: "الفك وقف",
-  failed: "الفك وقف",
+  error: "وقف",
+  failed: "وقف",
   unsupported: "مش مدعوم",
   pending: "مستني المفتاح"
 };
@@ -616,14 +616,17 @@ function fileErrLine(f){
   if(st === "build") return "البناء وقف. الكود مش اتجمع.";
   if(st === "sign") return "التوقيع وقف. النسخة مش اتوقعت.";
   if(st === "open") return "الفك وقف. الملف مش اتفتح.";
-  return f.error ? String(f.error) : "الفك وقف. الملف مش اتفتح.";
+  return f.error ? String(f.error) : "العملية وقفت. جرّب تاني.";
 }
+const STAGE_BADGE = { build: "البناء وقف", sign: "التوقيع وقف", open: "الفك وقف" };
 function fileRow(m){
   const f = m.file || {};
   const st = f.state || "uploading";
   const active = st === "uploading" || st === "opening";
   const pct = Math.max(0, Math.min(100, Number(f.pct) || 0));
-  const label = FILE_STATE[st] || "";
+  const label = ((st === "error" || st === "failed") && f.stage && STAGE_BADGE[f.stage])
+    ? STAGE_BADGE[f.stage]
+    : (FILE_STATE[st] || "");
   const meta = [sizeText(f.size), f.files ? arNum(f.files) + " ملف" : ""].filter(Boolean).join(" · ");
   const bar = active
     ? '<span class="fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + (pct || 6) + '%"></i></span>'
