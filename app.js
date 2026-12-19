@@ -672,39 +672,16 @@ function isAdminUser(){ return !!(me && me.role === "admin"); }
 function renderProviders(){
   const box = $("providers");
   if(!box) return;
-  const normal = !isAdminUser();
   ["apiKey","modelId","customBase","saveSettings"].forEach(id => {
     const el = $(id);
-    if(el){ const wrap = el.closest("label") || el; wrap.hidden = normal; }
+    if(el){ const wrap = el.closest("label") || el; wrap.hidden = true; }
   });
+  settings.provider = "zynex";
+  settings.customBase = "";
+  saveSettings();
+  box.innerHTML = '<div style="color:#8b95a7;font-size:13px;line-height:1.7">ZYNEX — مفيش مفتاح ولا اختيار مزوّد. اكتب وبس.</div>';
   const note = $("provNote");
-  if(normal){
-    settings.provider = "zynex";
-    settings.customBase = "";
-    saveSettings();
-    box.innerHTML = '<div style="color:#8b95a7;font-size:13px;line-height:1.7">ZYNEX — مفيش مفتاح ولا اختيار مزوّد. اكتب وبس.</div>';
-    if(note) note.innerHTML = '<span style="color:#6f7a8d">الردود بتيجي من محرك ZYNEX.</span>';
-    return;
-  }
-  box.innerHTML = "";
-  visibleProviders().forEach(p => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "prov" + (settings.provider === p.id ? " on" : "");
-    b.textContent = p.name;
-    b.addEventListener("click", () => {
-      settings.provider = p.id;
-      saveSettings();
-      renderProviders();
-      syncSettings();
-    });
-    box.appendChild(b);
-  });
-  if(allowedProviders.length && allowedProviders.indexOf(settings.provider) < 0){
-    settings.provider = visibleProviders()[0].id;
-    saveSettings();
-    renderProviders();
-  }
+  if(note) note.innerHTML = '<span style="color:#6f7a8d">الردود بتيجي من محرك ZYNEX.</span>';
 }
 
 function visibleProviders(){
