@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=54";
+import * as L from "./logic.js?v=55";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -659,6 +659,11 @@ function renderPersonas(){
       '<span class="chev">' + icon("chev", 18) + "</span></button>";
   }).join("");
 }
+
+$("personaList").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-persona]");
+  if(b) openPersonaSheet(b.dataset.persona);
+});
 
 /* ===================== المخزن ===================== */
 function ageOf(ts){
