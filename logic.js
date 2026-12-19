@@ -39,14 +39,17 @@ export const PROVIDERS = [
 export const DEFAULT_PERSONAS = [
   { id:"max", order:1, name:"ماكس", specialty:"مساعدك الشخصي", color:"#f6b93b", face:"max", enabled:true,
     provider:"google", base:"", model:"",
+    allowSearch:true, allowCode:false,
     systemPrompt:"انت ماكس، المساعد الشخصي. بتتكلم بالمصري، بسيط ومباشر، من غير مقدمات ولا اعتذار. بتساعد في تنظيم الشغل والمشاريع والقرارات اليومية، وبتقول اللي متأكد منه وبتوضح اللي مش متأكد منه.",
     constraints:"" },
   { id:"leo", order:2, name:"ليو", specialty:"مبرمج", color:"#38d39f", face:"leo", enabled:true,
     provider:"google", base:"", model:"",
+    allowSearch:false, allowCode:true,
     systemPrompt:"انت ليو، المبرمج. بتكتب كود، بتصلّح كود، وبتعمل مراجعة. الكود بيجي كامل في بلوك واحد، ومعاه اسم الملف وطريقة التشغيل. بتقول إزاي الحاجة تتجرب وإيه اللي المفروض يظهر.",
     constraints:"" },
   { id:"iris", order:3, name:"إيريس", specialty:"مدرّسة", color:"#8ab4ff", face:"iris", enabled:true,
     provider:"google", base:"", model:"",
+    allowSearch:false, allowCode:false,
     systemPrompt:"انت إيريس، المدرّسة. بتشرح ببساطة وبمثال، خطوة خطوة، وبالعربي، لمواد الدراسة والمفاهيم. بتدي مثال محلول بعد كل فكرة، وبعده تمرين صغير.",
     constraints:"" }
 ];
@@ -274,4 +277,74 @@ export function memoryBlock(notes, maxNotes, maxChars){
   if(lines.length === 2) return "";
   lines.push(howto);
   return lines.join("\n");
+}
+
+/* ===== أدوات: بحث وتشغيل كود ===== */
+export const TOOL_HELP = [
+  "",
+  "عندك أدوات تقدر تطلبها بالشكل ده في أي رد:",
+  "- بحث في النت: [[بحث: كلمة البحث]]",
+  "- تشغيل كود جافاسكريبت قصير: [[كود: js]] الكود هنا [[/كود]]",
+  "استخدمها بس لما تحتاجها فعلًا. لما تطلب أداة، اكتب الطلب لوحده وبعده سطر واحد عن اللي بتعمله، واستنى النتيجة.",
+  "بعد ما توصلك نتيجة الأداة، اكتب الرد النهائي واستشهد بالمصادر بأرقامها [1]، وماتقولش حاجة مش موجودة في النتائج."
+].join("\n");
+
+export function parseTools(text, allow){
+  allow = allow || {};
+  let out = String(text || "");
+  const calls = [];
+  if(allow.search !== false){
+    const re = /\[\[بحث:\s*([^\]]+?)\]\]/g;
+    let m;
+    while((m = re.exec(out)) !== null){
+      calls.push({ type:"search", query: m[1].trim().slice(0, 200) });
+    }
+    out = out.replace(re, "").trim();
+  }
+  if(allow.code !== false){
+    const re = /\[\[كود:\s*(js|javascript)\]\]([\s\S]*?)\[\[\/كود\]\]/g;
+    let m;
+    while((m = re.exec(out)) !== null){
+      calls.push({ type:"code", lang:"js", code: String(m[2] || "").trim() });
+    }
+    out = out.replace(re, "").trim();
+  }
+  return { text: out, calls: calls.slice(0, 1) };
+}
+
+export async function searchWeb(query){
+  const langs = ["ar", "en"];
+  for(const lang of langs){
+    try{
+      const url = "https://" + lang + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
+        encodeURIComponent(query) + "&srlimit=4&format=json&origin=*";
+      const res = await fetch(url);
+      if(!res.ok) continue;
+      const j = await res.json();
+      const hits = (j && j.query && j.query.search) || [];
+      if(!hits.length) continue;
+      return hits.map(h => ({
+        title: h.title,
+        snippet: String(h.snippet || "").replace(/<[^>]+>/g, ""),
+        url: "https://" + lang + ".wikipedia.org/wiki/" + encodeURIComponent(String(h.title).replace(/ /g, "_"))
+      }));
+    }catch(e){ /* جرّب اللغة اللي بعدها */ }
+  }
+  return [];
+}
+
+export function toolResultText(tool){
+  if(!tool) return "";
+  if(tool.type === "search"){
+    if(!tool.results || !tool.results.length) return "نتيجة البحث عن «" + tool.query + "»: مفيش نتائج.";
+    const lines = ["نتيجة البحث عن «" + tool.query + "»:"];
+    tool.results.forEach((r, i) => {
+      lines.push("[" + (i + 1) + "] " + r.title + " — " + r.snippet + " — " + r.url);
+    });
+    return lines.join("\n");
+  }
+  if(tool.type === "code"){
+    return "نتيجة تشغيل الكود:\n" + (tool.output || "(مفيش ناتج)");
+  }
+  return "";
 }

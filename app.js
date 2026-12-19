@@ -11,7 +11,8 @@ import { firebaseConfig } from "./config.js";
 import { faceSVG } from "./faces.js";
 import {
   PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
-  COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock
+  COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
+  parseTools, searchWeb, toolResultText, TOOL_HELP
 } from "./logic.js?v=5";
 
 /* ================= أدوات صغيرة ================= */
@@ -146,7 +147,7 @@ document.querySelectorAll(".seg-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     authMode = btn.dataset.mode;
     document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("on", b === btn));
-    $("authBtn").textContent = authMode === "in" ? "دخول" : "إنشاء حساب";
+    $("authBtn").textContent = authMode === "in" ? "ادخل" : "إنشاء حساب";
     $("pass").autocomplete = authMode === "in" ? "current-password" : "new-password";
     $("authErr").textContent = "";
   });
@@ -361,8 +362,24 @@ function bubbleNode(m, isDraft){
   }
   const b = document.createElement("div");
   b.className = "bubble";
-  if(isDraft && !m.text) b.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
-  else b.innerHTML = mdToHtml(m.text);
+  if(m.tool && m.tool.type === "search"){
+    const chip = document.createElement("div");
+    chip.className = "tool-chip";
+    chip.textContent = "🔎 بحث: " + (m.tool.query || "");
+    b.appendChild(chip);
+  }
+  if(isDraft && !m.text){
+    b.insertAdjacentHTML("beforeend", '<span class="typing"><i></i><i></i><i></i></span>');
+  }else{
+    b.insertAdjacentHTML("beforeend", mdToHtml(m.text));
+  }
+  if(m.tool && m.tool.type === "code"){
+    const box = document.createElement("div");
+    box.className = "codeblock";
+    box.innerHTML = '<div class="cb-head"><span>js</span><button class="cb-copy" type="button">نسخ</button></div><pre><code>' +
+      esc(m.tool.code || "") + '</code></pre><div class="cb-out">الناتج:\n' + esc(m.tool.output || "(مفيش ناتج)") + "</div>";
+    b.appendChild(box);
+  }
   wrap.appendChild(b);
   wrap._body = b;
   return wrap;
@@ -402,6 +419,28 @@ function updateDraft(d){
   if(!d.__node) return;
   d.__node._body.innerHTML = mdToHtml(d.text);
   scrollDown(false);
+}
+
+/* ================= أدوات ================= */
+function runJS(code, timeoutMs){
+  return new Promise(resolve => {
+    const src = "onmessage=function(e){var out=[];function log(){var a=[].slice.call(arguments).map(function(x){try{return typeof x==='object'?JSON.stringify(x):String(x)}catch(_){return String(x)}});out.push(a.join(' '))}console.log=log;console.info=log;console.error=log;var r;try{r=eval(e.data)}catch(err){out.push('خطأ: '+(err&&err.message))}if(r!==undefined)out.push('الناتج: '+String(r));postMessage(out.join('\\n'))};";
+    const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    const w = new Worker(url);
+    const t = setTimeout(() => { try{ w.terminate(); }catch(e){} resolve({ ok:false, output:"الوقت خلص (٣ ثواني) والكود اتوقف." }); }, timeoutMs || 3000);
+    w.onmessage = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok:true, output:String(e.data || "") }); };
+    w.onerror = e => { clearTimeout(t); try{ w.terminate(); }catch(_){} resolve({ ok:false, output:"خطأ: " + (e.message || "الكود ماشتغلش") }); };
+    w.postMessage(code);
+  });
+}
+
+async function runTool(call){
+  if(call.type === "search"){
+    const results = await searchWeb(call.query);
+    return { type:"search", query: call.query, results };
+  }
+  const r = await runJS(call.code);
+  return { type:"code", code: call.code, output: r.output };
 }
 
 /* ================= الإرسال ================= */
@@ -467,7 +506,8 @@ async function send(){
       render();
       status(p.name + " بيكتب…");
 
-      const sysPrompt = personaSystemPrompt(p, enabledPersonas()) + memoryBlock(notes, 12, 1200);
+      const toolsOn = (p.allowSearch === true) || (p.allowCode === true);
+      const sysPrompt = personaSystemPrompt(p, enabledPersonas()) + memoryBlock(notes, 12, 1200) + (toolsOn ? TOOL_HELP : "");
       const apiMsgs = buildMessages(sysPrompt, history, { group: true, selfId: p.id, window: 24 });
       let out;
       try{
@@ -483,10 +523,24 @@ async function send(){
         continue;
       }
       const parsed = extractNote(out.text || "");
-      let finalText = (parsed.text || "").trim();
+      let toolInfo = null;
+      const first = parseTools(out.text || "", { search: p.allowSearch === true, code: p.allowCode === true });
+      if(first.calls.length){
+        status("بينفّذ الأداة…");
+        toolInfo = await runTool(first.calls[0]);
+        const toolMsgs = apiMsgs.concat([
+          { role:"assistant", content: out.text || "" },
+          { role:"user", content: toolResultText(toolInfo) }
+        ]);
+        out = await ask(ep.provider, ep.key, toolMsgs, t => { draft.text = t; updateDraft(draft); },
+          { base: ep.base, model: ep.model, temperature: 0.4 });
+      }
+
+      const parsedNote = extractNote(out.text || "");
+      let finalText = (parsedNote.text || "").trim();
       if(!finalText) finalText = "(مردتش بحاجة)";
       if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
-      for(const n of parsed.notes){
+      for(const n of parsedNote.notes){
         try{
           await addDoc(memoryCol(), { text: n, name: p.name, persona: p.id, ts: Date.now(), uid });
         }catch(e){ /* لو القواعد رفضت منسجلهاش */ }
@@ -495,9 +549,11 @@ async function send(){
       updateDraft(draft);
       // معرّف ثابت للرد: نفس الرسالة تتحفظ مرة واحدة بس مهما حصل تكرار
       const replyId = ref.id + "_" + p.id;
-      await setDoc(doc(threadCol(), replyId), {
+      const docData = {
         role: "assistant", persona: p.id, name: p.name, color: p.color, text: finalText, uid, ts: Date.now()
-      });
+      };
+      if(toolInfo) docData.tool = toolInfo;
+      await setDoc(doc(threadCol(), replyId), docData);
       drafts = drafts.filter(d => d !== draft);
       render();
       history.push({ role: "assistant", persona: p.id, name: p.name, text: finalText });
@@ -714,7 +770,11 @@ function renderPersonaEditors(){
       '<label class="fld"><span>عنوان الـ API (اختياري، بدل عنوان المزوّد)</span><input data-f="base" type="text" dir="ltr" value="' + esc(p.base || "") + '" placeholder="' + esc(providerById(p.provider || "google").base) + '"></label>' +
       '<label class="fld"><span>التعريف (system prompt)</span><textarea data-f="systemPrompt" class="sys">' + esc(p.systemPrompt || "") + "</textarea></label>" +
       '<label class="fld"><span>القيود والصلاحيات (فاضية = مفيش قيود)</span><textarea data-f="constraints" class="sys" style="min-height:64px" placeholder="سيبه فاضي ومفيش حاجة ممنوعة">' + esc(p.constraints || "") + "</textarea></label>" +
-      '<label class="check-list" style="display:block"><input type="checkbox" data-f="enabled"' + (p.enabled !== false ? " checked" : "") + "> مفعّلة</label>" +
+      '<div class="grid2">' +
+        '<label class="check-list" style="display:block"><input type="checkbox" data-f="enabled"' + (p.enabled !== false ? " checked" : "") + "> مفعّلة</label>" +
+        '<label class="check-list" style="display:block"><input type="checkbox" data-f="allowSearch"' + (p.allowSearch === true ? " checked" : "") + "> تبحث في النت</label>" +
+      "</div>" +
+      '<label class="check-list" style="display:block;margin-top:8px"><input type="checkbox" data-f="allowCode"' + (p.allowCode === true ? " checked" : "") + "> تشغّل كود</label>" +
       '<button class="btn primary" type="button" data-save="' + esc(p.id) + '" style="margin-top:10px">حفظ ' + esc(p.name) + "</button>";
     card.querySelector("[data-save]").addEventListener("click", async ev => {
       const btn = ev.currentTarget;
@@ -723,6 +783,8 @@ function renderPersonaEditors(){
         const f = inp.dataset.f;
         if(f === "order") data.order = Number(inp.value || 0);
         else if(f === "enabled") data.enabled = inp.checked;
+        else if(f === "allowSearch") data.allowSearch = inp.checked;
+        else if(f === "allowCode") data.allowCode = inp.checked;
         else data[f] = inp.value;
       });
       btn.disabled = true;
