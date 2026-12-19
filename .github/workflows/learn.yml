@@ -1,0 +1,12 @@
+name: ZYNEX learning
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch: {}
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a small learning batch
+        run: |
+          curl -sS -m 90 "https://thulathi-ai.vercel.app/api/learn?key=${{ secrets.LEARN_SECRET }}" || true
