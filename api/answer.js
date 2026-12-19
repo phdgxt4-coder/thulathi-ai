@@ -114,7 +114,7 @@ async function searchDuckDuckGo(q){
 
 async function searchDDGApi(q){
   try{
-    const r = await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q));
+    const r = await fetch('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q), { headers: { 'User-Agent':'Mozilla/5.0 (compatible; ZYNEX/1.0)', 'Accept-Language':'ar,en;q=0.8' } });
     if(!r.ok) return null;
     const j = await r.json().catch(()=>null);
     if(!j) return null;
@@ -135,7 +135,7 @@ async function searchDDGApi(q){
 async function searchWikipedia(q){
   try{
     const u = 'https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&format=json&srlimit=5';
-    const r = await fetch(u);
+    const r = await fetch(u, { headers: { 'User-Agent':'ZYNEX/1.0 (learning bot; contact: phdgxt4@gmail.com)', 'Accept-Language':'ar,en;q=0.8' } });
     if(!r.ok) return null;
     const j = await r.json().catch(()=>null);
     const items = (j && j.query && j.query.search) || [];
