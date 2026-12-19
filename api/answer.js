@@ -414,6 +414,8 @@ function cleanAnswer(t){
  return String(t || '')
   .replace(/[\u3010\u3011\[\]]\s*\d{1,2}\s*(?=[\s.,،؛;:!؟?]|$)/g, '')
   .replace(/\[\s*(?:source|مصدر|ref)\s*\d*\s*\]/gi, '')
+  .replace(/【[^】]*】/g, '')
+  .replace(/\[[^\]]*†[^\]]*\]/g, '')
   .replace(/<\/?\s*(tool|tool_call|function_call|search)[^>]*>/gi, '')
   .replace(/[ \t]+\n/g, '\n')
   .replace(/\n{3,}/g, '\n\n')
