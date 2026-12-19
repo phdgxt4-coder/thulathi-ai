@@ -452,10 +452,13 @@ async function send(){
       if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
       draft.text = finalText;
       updateDraft(draft);
-      const aref = await addDoc(threadCol(), {
+      // معرّف ثابت للرد: نفس الرسالة تتحفظ مرة واحدة بس مهما حصل تكرار
+      const replyId = ref.id + "_" + p.id;
+      await setDoc(doc(threadCol(), replyId), {
         role: "assistant", persona: p.id, name: p.name, color: p.color, text: finalText, uid, ts: Date.now()
       });
-      draft.persistedId = aref.id;
+      drafts = drafts.filter(d => d !== draft);
+      render();
       history.push({ role: "assistant", persona: p.id, name: p.name, text: finalText });
     }
   }catch(e){
