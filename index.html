@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c11">
-<title>ثلاثي</title>
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>ZYNEX</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -12,7 +15,7 @@
 <!-- ===== الدخول ===== -->
 <section id="authView" class="auth" hidden>
   <div class="auth-card">
-    <div class="auth-logo">ثلاثي</div>
+    <img class="auth-logo" src="logo.png" alt="ZYNEX">
     <p class="auth-sub">غرفة واحدة، فيها انت وتلات شخصيات</p>
     <div class="seg" role="tablist">
       <button class="seg-btn on" data-mode="in" type="button">دخول</button>
@@ -38,7 +41,7 @@
 <section id="appView" class="app" hidden>
   <header class="top">
     <div class="brand-row">
-      <div class="brand">ثلاثي</div>
+      <img class="brand-logo" src="logo.png" alt="ZYNEX">
       <div id="headFaces" class="head-faces"></div>
     </div>
     <div class="top-actions">
@@ -107,7 +110,7 @@
 <!-- ===== لوحة الإدارة ===== -->
 <div id="adminSheet" class="sheet" hidden>
   <div class="sheet-card wide">
-    <div class="sheet-head"><b>لوحة الإدارة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
+    <div class="sheet-head"><b><img class="mark" src="icon.png" alt=""> لوحة الإدارة</b><button class="icon-btn close" type="button" data-close>✕</button></div>
 
     <div class="tabs">
       <button class="tab on" data-tab="personas" type="button">الشخصيات</button>
@@ -153,6 +156,6 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
