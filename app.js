@@ -13,8 +13,8 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=64";
-import * as APK from "./apk.js?v=64";
+import * as L from "./logic.js?v=65";
+import * as APK from "./apk.js?v=65";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -121,6 +121,7 @@ function setAuthMode(mode){
   $("switchMode").textContent = mode === "in" ? "إنشاء حساب جديد" : "ادخل بحساب موجود";
   $("pass").autocomplete = mode === "in" ? "current-password" : "new-password";
   $("authErr").textContent = "";
+  document.querySelector(".forgot").hidden = mode === "up";
 }
 $("authSeg").addEventListener("click", ev => {
   const b = ev.target.closest("[data-mode]");
@@ -354,7 +355,7 @@ function renderEmpty(){
     const s = STARTERS[p.id] || ["اسأل " + p.name + " أي حاجة في تخصصه", esc(p.specialty || "")];
     return '<button class="row" data-fill="' + esc(s[0]) + '">' + avatar(p) +
       '<span class="grow"><span class="t">' + esc(s[0]) + '</span><span class="s">' + esc(s[1]) + "</span></span>" +
-      '<span class="chev">' + icon("chev", 18) + "</span></button>";
+      (me && me.role === "admin" ? '<span class="chev">' + icon("chev", 18) + "</span>" : "") + "</button>";
   }).join("");
 }
 
@@ -460,6 +461,8 @@ function sourcesHtml(tool){
 const MARKER_LINE = /(^|\n)[ \t]*\[\[[^\]\n]{1,140}\]\][ \t]*(?=\n|$)/g;
 function bodyHtml(text, tool){
   text = String(text || "").replace(MARKER_LINE, "$1");
+  text = text.replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "");
+  text = text.replace(/\[\[\/?(?:ابني|عدل|اقرا|ابحث|ملفات|كود|بحث|ملاحظة)[^\]]*\]\]/g, "");
   text = text.replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "");
   text = text.replace(/\[\[\/?(?:ابني|عدل|اقرا|ابحث|ملفات|كود|بحث|ملاحظة)[^\]]*\]\]/g, "");
   text = text.replace(/\[\[عدل:[\s\S]*?\[\[\/عدل\]\]/g, "");
@@ -917,10 +920,10 @@ function openPersonaSheet(id){
     '<div class="field"><label class="label">الاسم</label><input class="input" id="psName" value="' + esc(p.name || "") + '"></div>' +
     '<div class="field"><label class="label">الدور</label><input class="input" id="psRole" value="' + esc(p.specialty || "") + '"></div>' +
     '<div class="field"><label class="label">تعليمات الشخصية</label><textarea class="input" id="psPrompt" rows="5">' + esc(p.systemPrompt || "") + "</textarea></div>" +
-    '<button class="btn btn-primary" id="psSave" type="button">حفظ</button>'
+    (me && me.role === "admin" ? '<button class="btn btn-primary" id="psSave" type="button">حفظ</button>' : '<p class="foot-note">تعديل الشخصيات للأدمن بس.</p>')
   );
   box.querySelector("[data-close]").addEventListener("click", closeSheet);
-  box.querySelector("#psSave").addEventListener("click", async () => {
+  if(box.querySelector("#psSave")) box.querySelector("#psSave").addEventListener("click", async () => {
     if(me && me.role !== "admin"){ toast("تعديل الشخصيات للأدمن بس."); return; }
     const btn = box.querySelector("#psSave");
     btn.disabled = true;

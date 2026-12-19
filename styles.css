@@ -346,3 +346,9 @@ input.input::placeholder,textarea.input::placeholder{color:#8a8a8a}
 .tfield{display:flex;gap:8px;align-items:center;padding:0 14px 14px}
 .tfield .input{flex:1 1 auto;min-width:0;width:auto;text-align:left}
 .tfield .btn{min-height:44px;padding:0 18px;flex:0 0 auto;width:auto}
+
+/* sticky code header */
+.code{overflow:clip}
+.code-top{position:sticky;top:0;z-index:3;border-radius:var(--r) var(--r) 0 0}
+.hint.err{min-height:16px;margin:6px 2px 0}
+.sw:disabled{opacity:.45}
