@@ -4,17 +4,76 @@ const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f'
 const API_KEY = process.env.FIREBASE_API_KEY || '';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
 const SECRET = process.env.LEARN_SECRET || '';
-const ADMIN_EMAIL = process.env.ZYNEX_ADMIN_EMAIL || '';
-const ADMIN_PASS = process.env.ZYNEX_ADMIN_PASSWORD || '';
+const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
+const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const MAX_TOPICS = Number(process.env.LEARN_MAX_TOPICS || 3);
 
-const SEED = [
-  'كيف يعمل الذكاء الاصطناعي التوليدي',
-  'الفرق بين JavaScript و TypeScript',
-  'أساسيات الأمن السيبراني للمبتدئين',
-  'كيف أتعلم لغة جديدة بسرعة',
-  'ما هي قواعد البيانات غير العلائقية',
-  'أفضل طرق تنظيم الوقت للدراسة',
+// أولويات التعلّم: بايثون الأول، وبعدها Java/JavaScript/HTML، وبعدها C++
+const TIERS = [
+  { name: 'python', min: 24, topics: [
+    'أساسيات بايثون: المتغيرات وأنواع البيانات',
+    'بايثون: القوائم والقواميس والمجموعات',
+    'بايثون: الحلقات والشروط',
+    'بايثون: الدوال والوسائط الافتراضية',
+    'بايثون: التعامل مع الملفات',
+    'بايثون: معالجة الأخطاء try/except',
+    'بايثون: الكلاسات والوراثة',
+    'بايثون: المكتبات القياسية المهمة',
+    'بايثون: requests وطلبات HTTP',
+    'بايثون: التعامل مع JSON',
+    'بايثون: pandas لتحليل البيانات',
+    'بايثون: numpy أساسيات',
+    'بايثون: virtualenv وإدارة الحزم',
+    'بايثون: list comprehensions',
+    'بايثون: decorators',
+    'بايثون: generators',
+    'بايثون: async/await وasyncio',
+    'بايثون: اختبارات pytest',
+    'بايثون: أنماط تصميم شائعة',
+    'بايثون: أخطاء شائعة وكيف تصلحها',
+    'بايثون: التعامل مع التواريخ',
+    'بايثون: regex التعبيرات النمطية',
+    'بايثون: Flask أساسيات الويب',
+    'بايثون: FastAPI أساسيات',
+    'بايثون: sqlite3 وقواعد البيانات',
+    'بايثون: تحسين الأداء',
+  ]},
+  { name: 'java-js-html', min: 18, topics: [
+    'Java: المتغيرات والأنواع',
+    'Java: الكلاسات والكائنات',
+    'Java: الوراثة والواجهات',
+    'Java: Collections',
+    'Java: الاستثناءات',
+    'Java: Streams',
+    'Java: Maven وGradle',
+    'Java: Spring Boot أساسيات',
+    'JavaScript: المتغيرات والنطاق',
+    'JavaScript: الدوال والسهم',
+    'JavaScript: الوعود وasync/await',
+    'JavaScript: المصفوفات والكائنات',
+    'JavaScript: DOM والأحداث',
+    'JavaScript: fetch وواجهات API',
+    'JavaScript: modules',
+    'JavaScript: أخطاء شائعة',
+    'HTML: العناصر الدلالية',
+    'HTML: النماذج والتحقق',
+    'HTML: إمكانية الوصول',
+    'HTML: meta وSEO أساسيات',
+  ]},
+  { name: 'cpp', min: 14, topics: [
+    'C++: المتغيرات والأنواع',
+    'C++: المؤشرات والمراجع',
+    'C++: الكلاسات والكائنات',
+    'C++: الوراثة وتعدد الأشكال',
+    'C++: STL حاويات',
+    'C++: الذاكرة الذكية',
+    'C++: القوالب templates',
+    'C++: إدارة الذاكرة والأخطاء',
+    'C++: المدخلات والمخرجات',
+    'C++: الترجمة والروابط',
+    'C++: تحسين الأداء',
+    'C++: أخطاء شائعة',
+  ]},
 ];
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -22,7 +81,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function adminToken(){
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASS, returnSecureToken: true })
+    body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken: true })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('auth: ' + (j.error && j.error.message || r.status));
@@ -113,8 +172,21 @@ export default async function handler(req, res){
       const asked = await fsList(token, 'questions');
       topics = asked.map(d => (d.topic && d.topic.stringValue || '').trim()).filter(Boolean);
     } catch (e) {}
-    topics = topics.concat(SEED).filter(t => t && !known.has(t));
-    topics = [...new Set(topics)].slice(0, MAX_TOPICS);
+    topics = topics.filter(t => t && !known.has(t));
+    // امشي بالأولوية: أول مستوى لسه محتاج تغطية
+    const chosen = [];
+    for (const tier of TIERS) {
+      const have = existing.filter(d => {
+        const t = (d.topic && d.topic.stringValue) || '';
+        return t.indexOf(tier.name === 'java-js-html' ? '' : '') === 0 && tier.topics.includes(t);
+      }).length;
+      if (have >= tier.min) continue;
+      const missing = tier.topics.filter(t => !known.has(t));
+      chosen.push(...missing);
+      if (chosen.length >= MAX_TOPICS) break;
+    }
+    if (!chosen.length) chosen.push(...TIERS.flatMap(t => t.topics).filter(t => !known.has(t)));
+    topics = [...new Set(chosen)].slice(0, MAX_TOPICS);
     if (!topics.length) { res.statusCode = 200; res.setHeader('Content-Type','application/json'); return res.end(JSON.stringify({ ok: true, note: 'nothing new', report })); }
 
     for (const topic of topics) {
