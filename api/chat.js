@@ -1,7 +1,7 @@
 // ZYNEX router on Vercel: keys stay server-side, SSE streaming, provider failover.
 const DEFS = {
   gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', env: 'GEMINI_KEY' },
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', env: 'GROQ_KEY' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b', env: 'GROQ_KEY' },
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-3-27b-it:free', env: 'OPENROUTER_KEY' },
   cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024', env: 'COHERE_KEY' },
 };
