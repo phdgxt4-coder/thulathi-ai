@@ -583,9 +583,12 @@ async function send(){
       let finalText = loose.text;
       if(!finalText) finalText = "(مردتش بحاجة)";
       if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
+      const JUNK = /^(تم\s|أضفت|اضفت|قمت|سأقوم|هذا الرد|هذه الإجابة|تم توفير|تم تشغيل|تم إنشاء|تم تقديم)/;
       for(const n of parsedNote.notes){
+        const clean = String(n || "").trim();
+        if(!clean || JUNK.test(clean)) continue;
         try{
-          await addDoc(memoryCol(), { text: n, name: p.name, persona: p.id, ts: Date.now(), uid });
+          await addDoc(memoryCol(), { text: clean, name: p.name, persona: p.id, ts: Date.now(), uid });
         }catch(e){ /* لو القواعد رفضت منسجلهاش */ }
       }
       draft.text = finalText;
