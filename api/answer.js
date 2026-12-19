@@ -29,7 +29,7 @@ const norm = (s) => String(s||'').toLowerCase()
  .replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
 
 async function token(){
- const r = await fetch(\`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}\`, {
+ const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, {
  method:'POST', headers:{'Content-Type':'application/json'},
  body: JSON.stringify({ email: LEARNER_EMAIL, password: LEARNER_PASS, returnSecureToken:true })
  });
@@ -39,7 +39,7 @@ async function token(){
 }
 
 async function readStore(tok){
- const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400\`, { headers:{ Authorization:'Bearer '+tok } });
+ const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400`, { headers:{ Authorization:'Bearer '+tok } });
  const j = await r.json().catch(()=>({}));
  if(!r.ok) throw new Error('store read');
  return (j.documents || []).map(d => {
@@ -66,7 +66,7 @@ async function writeStore(tok, entry){
  sourcesJson: { stringValue: JSON.stringify(entry.sources || []) },
  learnedAt: { stringValue: new Date().toISOString() }
  };
- const r = await fetch(\`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}\`, {
+ const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge/${id}`, {
  method:'PATCH', headers:{ Authorization:'Bearer '+tok, 'Content-Type':'application/json' }, body: JSON.stringify({ fields })
  });
  return r.ok ? id : null;
@@ -401,7 +401,7 @@ export default async function handler(req, res){
  // live web search, then one model pass over the results
  const web = await searchWeb(question);
  await bumpStat(tok, web.provider);
- const ctx = web.results.map((x,i) => \`[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}\`).join('\n\n');
+ const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const messages = [
  { role:'system', content: 'أنت ZYNEX. جاوب من نتائج البحث دي بس، باختصار وبالعربي، واذكر أرقام المصادر [1] [2] جوه الإجابة. لو النتائج مش كفاية قول إنك مش لاقي معلومة مؤكدة.' },
  { role:'user', content: 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)') }
