@@ -241,7 +241,7 @@ export default async function handler(req, res) {
   logProviderError(m.provider, a.status, a.error, question, cycle + 1);
   continue;
  }
- bumpModel(m.id);
+ await bumpModel(m.id);
 
  const reader = a.stream.getReader();
  const dec = new TextDecoder();
