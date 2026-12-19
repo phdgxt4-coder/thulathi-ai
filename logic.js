@@ -239,3 +239,38 @@ export function threadToText(msgs, personas){
   }
   return lines.join("\n");
 }
+
+/* ===== ذاكرة الفريق ===== */
+export const NOTE_MARK = "[[ملاحظة:";
+
+export function extractNote(text){
+  const src = String(text || "");
+  const re = /\[\[ملاحظة:\s*([\s\S]*?)\]\]/g;
+  const notes = [];
+  let m;
+  while((m = re.exec(src)) !== null){
+    const n = String(m[1] || "").replace(/\s+/g, " ").trim();
+    if(n.length >= 3) notes.push(n.slice(0, 400));
+  }
+  const clean = src.replace(re, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { text: clean, notes };
+}
+
+export function memoryBlock(notes, maxNotes, maxChars){
+  const cap = maxNotes || 12;
+  const chars = maxChars || 1200;
+  const list = (notes || []).slice(0, cap);
+  if(!list.length) return "";
+  const lines = ["", "ذاكرة الفريق (حاجات اتعلمها انت أو زمايلك في الغرفة قبل كده، استخدمها لو ليها علاقة بالسؤال):"];
+  let used = 0;
+  for(const n of list){
+    const t = (n.name ? n.name + ": " : "") + String(n.text || "").trim();
+    if(!t) continue;
+    if(used + t.length > chars) break;
+    used += t.length;
+    lines.push("- " + t);
+  }
+  if(lines.length === 2) return "";
+  lines.push("لو عرفت حاجة جديدة تستاهل تتحفظ، اكتبها في آخر ردك في سطر لوحده بالشكل ده: " + NOTE_MARK + " النقطة ]]");
+  return lines.join("\n");
+}

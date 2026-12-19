@@ -49,6 +49,11 @@
 
   <nav id="personaBar" class="personas" aria-label="أعضاء الغرفة"></nav>
 
+  <div class="membar">
+    <button id="memToggle" class="mem-toggle" type="button">🧠 ذاكرة الفريق <span id="memCount" class="badge">0</span></button>
+    <div id="memList" class="mem-list" hidden></div>
+  </div>
+
   <main id="chat" class="chat" aria-live="polite"></main>
 
   <div id="status" class="status" hidden></div>
@@ -107,6 +112,7 @@
     <div class="tabs">
       <button class="tab on" data-tab="personas" type="button">الشخصيات</button>
       <button class="tab" data-tab="room" type="button">الغرفة</button>
+      <button class="tab" data-tab="memory" type="button">الذاكرة</button>
       <button class="tab" data-tab="users" type="button">المستخدمين</button>
       <button class="tab" data-tab="prov" type="button">المزوّدين</button>
     </div>
@@ -128,6 +134,11 @@
       <button id="saveRoom" class="btn primary" type="button">حفظ</button>
     </div>
 
+    <div class="tab-body" id="tabMemory" hidden>
+      <p class="hint">كل اللي الشخصيات اتعلمته في الغرفة. تقدر تعدّل أو تحذف أي ملاحظة.</p>
+      <div id="memAdmin"></div>
+    </div>
+
     <div class="tab-body" id="tabUsers" hidden>
       <div id="usersList"></div>
     </div>
@@ -142,6 +153,6 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

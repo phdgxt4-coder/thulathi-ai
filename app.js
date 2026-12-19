@@ -4,14 +4,14 @@ import {
   createUserWithEmailAndPassword, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, collection, query, orderBy,
-  onSnapshot, addDoc, updateDoc, getDocs
+  getFirestore, doc, getDoc, setDoc, collection, query, orderBy, limit,
+  onSnapshot, addDoc, updateDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import { faceSVG } from "./faces.js";
 import {
   PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
-  COORDINATOR_PROMPT, parseCoordinator, ask, threadToText
+  COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock
 } from "./logic.js";
 
 /* ================= أدوات صغيرة ================= */
@@ -117,6 +117,8 @@ let personas = [];
 let roomCfg = { mode: "auto", who: ["max"] };
 let allowedProviders = [];
 let msgs = [];
+let notes = [];
+let unsubNotes = null;
 let drafts = [];
 let unsubMsgs = null;
 let busy = false;
@@ -178,6 +180,8 @@ onAuthStateChanged(auth, async user => {
   if(!user){
     uid = null; me = null; personas = []; msgs = []; drafts = [];
     if(unsubMsgs){ unsubMsgs(); unsubMsgs = null; }
+    if(unsubNotes){ unsubNotes(); unsubNotes = null; }
+    notes = [];
     $("appView").hidden = true;
     $("authView").hidden = false;
     return;
@@ -220,6 +224,7 @@ async function boot(){
   await loadPersonas();
   await loadConfig();
   watchThread();
+  watchMemory();
 }
 
 async function loadPersonas(){
@@ -300,6 +305,35 @@ function personaProviderLine(){
 /* ================= المحادثة ================= */
 function threadCol(){
   return collection(db, "users", uid, "threads", "main", "messages");
+}
+
+function memoryCol(){
+  return collection(db, "users", uid, "memory");
+}
+
+function watchMemory(){
+  if(unsubNotes) unsubNotes();
+  unsubNotes = onSnapshot(query(memoryCol(), orderBy("ts", "desc"), limit(50)), snap => {
+    notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+    renderNotes();
+  }, () => { notes = []; renderNotes(); });
+}
+
+function renderNotes(){
+  const box = $("memList");
+  const cnt = $("memCount");
+  if(cnt) cnt.textContent = String(notes.length);
+  if(!box) return;
+  if(!notes.length){ box.innerHTML = '<p class="hint">لسه مفيش حاجة محفوظة. أي شخصية لما تتعلم حاجة بتسجّلها هنا، والتلاتة بيقروا منها.</p>'; return; }
+  box.innerHTML = "";
+  notes.slice(0, 12).forEach(n => {
+    const p = personaById(n.persona);
+    const row = document.createElement("div");
+    row.className = "note";
+    row.innerHTML = '<span class="dot" style="background:' + esc(p.color || "#888") + '"></span><b>' +
+      esc(n.name || p.name) + "</b> " + esc(n.text || "");
+    box.appendChild(row);
+  });
 }
 
 function watchThread(){
@@ -433,7 +467,8 @@ async function send(){
       render();
       status(p.name + " بيكتب…");
 
-      const apiMsgs = buildMessages(personaSystemPrompt(p, enabledPersonas()), history, { group: true, selfId: p.id, window: 24 });
+      const sysPrompt = personaSystemPrompt(p, enabledPersonas()) + memoryBlock(notes, 12, 1200);
+      const apiMsgs = buildMessages(sysPrompt, history, { group: true, selfId: p.id, window: 24 });
       let out;
       try{
         out = await ask(ep.provider, ep.key, apiMsgs, t => { draft.text = t; updateDraft(draft); },
@@ -447,9 +482,15 @@ async function send(){
         render();
         continue;
       }
-      let finalText = (out.text || "").trim();
+      const parsed = extractNote(out.text || "");
+      let finalText = (parsed.text || "").trim();
       if(!finalText) finalText = "(مردتش بحاجة)";
       if(out.finish === "length") finalText += "\n\n(الرد اتقطع عند حد الطول.)";
+      for(const n of parsed.notes){
+        try{
+          await addDoc(memoryCol(), { text: n, name: p.name, persona: p.id, ts: Date.now(), uid });
+        }catch(e){ /* لو القواعد رفضت منسجلهاش */ }
+      }
       draft.text = finalText;
       updateDraft(draft);
       // معرّف ثابت للرد: نفس الرسالة تتحفظ مرة واحدة بس مهما حصل تكرار
@@ -550,6 +591,12 @@ function openSheet(id){
 function closeSheets(){ document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; }); }
 
 $("menuBtn").addEventListener("click", () => openSheet("menuSheet"));
+$("memToggle").addEventListener("click", () => {
+  const list = $("memList");
+  list.hidden = !list.hidden;
+  $("memToggle").classList.toggle("open", !list.hidden);
+  if(!list.hidden) renderNotes();
+});
 $("themeBtn").addEventListener("click", () => {
   const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
   applyTheme(cur === "light" ? "dark" : "light");
@@ -621,11 +668,12 @@ document.querySelectorAll(".tab").forEach(t => {
   t.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t));
     const name = t.dataset.tab;
-    ["personas", "room", "users", "prov"].forEach(k => {
+    ["personas", "room", "memory", "users", "prov"].forEach(k => {
       const body = $("tab" + k.charAt(0).toUpperCase() + k.slice(1));
       if(body) body.hidden = k !== name;
     });
     if(name === "users") loadUsers();
+    if(name === "memory") loadMemoryAdmin();
   });
 });
 
@@ -765,6 +813,54 @@ $("saveProv").addEventListener("click", async () => {
     toast("مش قادر أحفظ: " + ((e && e.message) || "خطأ"));
   }
 });
+
+async function loadMemoryAdmin(){
+  const box = $("memAdmin");
+  box.innerHTML = '<p class="hint">بيحمّل…</p>';
+  try{
+    const snap = await getDocs(query(memoryCol(), orderBy("ts", "desc"), limit(100)));
+    box.innerHTML = "";
+    if(!snap.size){ box.innerHTML = '<p class="hint">مفيش ملاحظات محفوظة.</p>'; return; }
+    snap.forEach(d => {
+      const n = d.data();
+      const p = personaById(n.persona);
+      const row = document.createElement("div");
+      row.className = "pcard";
+      row.innerHTML = '<h4><span class="dot" style="background:' + esc(p.color || "#888") + '"></span>' +
+        esc(n.name || p.name) + ' <span class="badge">' + esc(new Date(n.ts || 0).toLocaleString("ar-EG")) + "</span></h4>" +
+        '<label class="fld"><span>الملاحظة</span><input data-nf type="text" value="' + esc(n.text || "") + '"></label>';
+      const save = document.createElement("button");
+      save.className = "mini";
+      save.textContent = "حفظ";
+      save.onclick = async () => {
+        try{
+          await updateDoc(doc(db, "users", uid, "memory", d.id), { text: row.querySelector("[data-nf]").value });
+          toast("اتحفظت.");
+          loadMemoryAdmin();
+        }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
+      };
+      const del = document.createElement("button");
+      del.className = "mini danger";
+      del.style.marginInlineStart = "8px";
+      del.textContent = "حذف";
+      del.onclick = async () => {
+        try{
+          await deleteDoc(doc(db, "users", uid, "memory", d.id));
+          toast("اتحذفت.");
+          loadMemoryAdmin();
+        }catch(e){ toast("مش قادر: " + ((e && e.message) || "خطأ")); }
+      };
+      const bar = document.createElement("div");
+      bar.style.marginTop = "8px";
+      bar.appendChild(save);
+      bar.appendChild(del);
+      row.appendChild(bar);
+      box.appendChild(row);
+    });
+  }catch(e){
+    box.innerHTML = '<p class="hint">مش قادر أقرا الذاكرة: ' + esc((e && e.message) || "") + "</p>";
+  }
+}
 
 async function loadUsers(){
   const box = $("usersList");

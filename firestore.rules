@@ -48,6 +48,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       // ===== غرفة المحادثة: صاحبها بس، والأدمن للقراءة والكتابة =====
+      // ===== ذاكرة الفريق: صاحب الحساب والأدمن بس =====
+      match /memory/{noteId} {
+        allow read, write: if isActive() && (request.auth.uid == userId || isAdmin());
+      }
+
       match /threads/{threadId} {
         allow read, write: if isActive() && (request.auth.uid == userId || isAdmin());
 
