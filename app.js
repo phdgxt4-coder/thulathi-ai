@@ -13,7 +13,7 @@ import {
   PROVIDERS, DEFAULT_PERSONAS, providerById, personaSystemPrompt, buildMessages,
   COORDINATOR_PROMPT, parseCoordinator, ask, threadToText, extractNote, memoryBlock,
   parseTools, searchWeb, toolResultText, TOOL_HELP
-} from "./logic.js?v=6";
+} from "./logic.js?v=7";
 
 /* ================= أدوات صغيرة ================= */
 const $ = id => document.getElementById(id);
