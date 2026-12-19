@@ -499,6 +499,7 @@ export default async function handler(req, res){
  }
  if(!question) return send(res, 400, { error: 'question required' });
 
+ const helperMode = String(voice).toLowerCase() === 'helper';
  const ck = norm(question);
  const hit = CACHE.get(ck);
  if(hit && Date.now() - hit.at < CACHE_TTL) return send(res, 200, { ...hit.payload, cached: true });
@@ -511,8 +512,8 @@ export default async function handler(req, res){
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
- if(best && bestScore >= 0.6 && String(best.answer || '').trim() !== NOT_FOUND){
- const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:best.answer, sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
+ if(!helperMode && best && bestScore >= 0.6 && String(best.answer || '').trim() !== NOT_FOUND){
+ const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:cleanAnswer(best.answer), sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
  }
@@ -522,7 +523,7 @@ export default async function handler(req, res){
  const web = (await step(searchWeb(question, betterQuery), 6000)) || { provider: 'none', results: [] };
  if(tok) await step(bumpStat(tok, web.provider), 1200);
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
- const helper = String(voice).toLowerCase() === 'helper';
+ const helper = helperMode;
  const skills = helper ? [] : await personaSkills(tok, persona || 'ages');
  const skillBlock = skills.length ? ('\n\nمهاراتك المعتمدة، اتبعها حرفيًا في كل رد:\n' + skills.map((sk, i) => (i + 1) + ') ' + String(sk).trim()).join('\n')) : '';
  const SYS_HELPER = 'أنت مساعد ذكي ودود جوه تطبيق محادثة. رد بالعربي وبالمصري، طبيعي ومختصر (٤ سطور كتير عليه)، من غير أي إطار بحث ولا «أنا باحث» ولا ملخص تنفيذي ولا قايمة مصادر، إلا لو المستخدم طلب مصادر صريح. لو معاك نتائج بحث استخدمها في الكلام بشكل طبيعي من غير ما تسمّيها.'
