@@ -53,6 +53,15 @@ export default async function handler(req, res){
   if(req.method === 'OPTIONS'){ cors(res); res.statusCode = 204; return res.end(); }
   const url = new URL(req.url, 'http://x');
 
+  if(req.method === 'GET' && url.searchParams.get('setup')){
+    const hook = (process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app') + '/api/telegram';
+    const r = await tg('setWebhook', { url: hook, allowed_updates: ['message','edited_message'] });
+    return send(res, r.ok ? 200 : 502, r.ok ? { ok: true, webhook: hook } : { error: r.json.description });
+  }
+  if(req.method === 'GET' && url.searchParams.get('whoami')){
+    const r = await tg('getMe', {});
+    return send(res, r.ok ? 200 : 502, r.ok ? { id: r.json.result.id, username: r.json.result.username } : { error: r.json.description });
+  }
   if(req.method === 'GET' && url.searchParams.get('resolve')){
     const uname = url.searchParams.get('resolve');
     const g = await tg('getChat', { chat_id: uname });
