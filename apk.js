@@ -142,10 +142,23 @@ export async function apkList(query){
   if(!q) return all.filter(p => !/\.(png|jpg|jpeg|webp|ogg|mp3|ttf|otf|so|arsc)$/i.test(p)).slice(0, 200);
   return all.filter(p => p.toLowerCase().indexOf(q) !== -1).slice(0, 200);
 }
+function b64ToText(b64){
+  const bin = atob(String(b64 || "").replace(/\s/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder("utf-8").decode(bytes);
+}
 export async function apkRead(path){
   if(!JOB) throw new Error("مفيش ملف مفتوح");
-  const txt = await readRaw("jobs/" + JOB.id + "/src/" + path);
-  return txt;
+  const p = "jobs/" + JOB.id + "/src/" + path;
+  let meta = null;
+  try{ meta = await gh(repoPath("/contents/" + p + "?ref=" + GH.branch)).then(r => r.json()); }
+  catch(e){ meta = null; }
+  if(meta && meta.size > 900000 && meta.sha){
+    const b = await gh(repoPath("/git/blobs/" + meta.sha)).then(r => r.json());
+    return b64ToText(b && b.content);
+  }
+  return readRaw(p);
 }
 export async function apkSearch(q){
   if(!JOB) return [];
