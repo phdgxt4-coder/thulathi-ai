@@ -529,11 +529,12 @@ export default async function handler(req, res){
  const hit = CACHE.get(ck);
  if(hit && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
 
+ const MS = {}; const mark = (k, t0) => { MS[k] = Date.now() - t0; };
  try{
  let tok = '';
- try{ tok = (await step(token(), 2500)) || ''; }catch(e){ tok = ''; }
+ { const t = Date.now(); try{ tok = (await step(token(), 2500)) || ''; }catch(e){ tok = ''; } mark('token', t); }
  let entries = [];
- if(tok){ try{ entries = (await step(readStore(tok), 2500)) || []; }catch(e){ entries = []; } }
+ { const t = Date.now(); if(tok){ try{ entries = (await step(readStore(tok), 2500)) || []; }catch(e){ entries = []; } } mark('store', t); }
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
@@ -548,8 +549,12 @@ export default async function handler(req, res){
  const selfQ = !smallTalk && SELFQ.test(String(question || ''));
  let web = { provider: 'none', results: [] };
  if(!smallTalk && !selfQ){
+  const tq = Date.now();
   const betterQuery = helperMode ? '' : ((await step(searchQueryFor(question), 1800)) || '');
+  mark('query', tq);
+  const ts = Date.now();
   web = (await step(searchWeb(question, betterQuery), helperMode ? 4000 : 4500)) || { provider: 'none', results: [] };
+  mark('search', ts);
   if(tok) await step(bumpStat(tok, web.provider), 800);
  }
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
@@ -572,7 +577,9 @@ export default async function handler(req, res){
  const SYS = smallTalk ? SYS_SMALLTALK : selfQ ? SYS_SELF : (helper ? SYS_HELPER + idLine : SYS_RESEARCHER + idLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
+ const tm = Date.now();
  let answer = cleanAnswer((await step(askModel(messages), Math.max(6000, LEFT() - 1200))) || '');
+ mark('model', tm);
  if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages), Math.max(4000, LEFT() - 800))) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
@@ -591,7 +598,7 @@ export default async function handler(req, res){
  if(storeFlag && tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
  learned = await writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) });
  }
- const payload = { source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
+ const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
  if(!NF(payload.answer)) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
