@@ -95,7 +95,7 @@ async function attemptModel(providerId, body, model) {
 async function bumpModel(model){
  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
  const doc = `https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`;
- const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9-]/g, '_');
+ const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9]/g, '_');
  try{
   const tok = await learnerToken();
   if(!tok) return 'no-token';
