@@ -189,6 +189,22 @@ export default async function handler(req, res){
  res.statusCode = 405; res.setHeader('Content-Type', 'application/json');
  return res.end(JSON.stringify({ error: 'method not allowed' }));
  }
+ if (url.searchParams.get('prune')) {
+  const tok = await adminToken();
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=300`, { headers: { Authorization: 'Bearer ' + tok } });
+  const j = await r.json().catch(() => ({}));
+  const docs = j.documents || [];
+  const REF = /(بينهم|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب |^طيب )/;
+  const topicOf = (d) => String((d.fields && d.fields.topic && d.fields.topic.stringValue) || '').trim();
+  const junk = docs.filter(d => { const t = topicOf(d); return t && (REF.test(t) || t.split(/\s+/).length <= 3); });
+  const deleted = [];
+  for (const d of junk) {
+   const del = await fetch('https://firestore.googleapis.com/v1/' + d.name, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } });
+   deleted.push({ topic: topicOf(d), ok: del.ok, status: del.status });
+  }
+  const kept = docs.filter(d => !junk.includes(d)).map(topicOf).filter(Boolean);
+  return send(res, 200, { before: docs.length, deletedCount: deleted.filter(x => x.ok).length, deleted, after: docs.length - deleted.filter(x => x.ok).length, keptSample: kept.slice(0, 40) });
+ }
  const report = { ran: [], skipped: [], written: [], errors: [] };
  try {
  const token = await adminToken();
