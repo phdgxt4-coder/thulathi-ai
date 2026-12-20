@@ -558,7 +558,7 @@ export default async function handler(req, res){
   const betterQuery = helperMode ? '' : ((await step(searchQueryFor(question), 1800)) || '');
   mark('query', tq);
   const ts = Date.now();
-  web = (await step(searchWeb(question, betterQuery), helperMode ? 4000 : 4500)) || { provider: 'none', results: [] };
+  web = (await step(searchWeb(question, betterQuery), helperMode ? 2600 : 4500)) || { provider: 'none', results: [] };
   mark('search', ts);
   if(tok) await step(bumpStat(tok, web.provider), 800);
  }
@@ -583,7 +583,7 @@ export default async function handler(req, res){
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  const tm = Date.now();
- let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), Math.max(6000, LEFT() - 1200))) || '');
+ let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), helperMode ? Math.min(9000, Math.max(5000, LEFT() - 1200)) : Math.max(6000, LEFT() - 1200))) || '');
  mark('model', tm);
  if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), Math.max(4000, LEFT() - 800))) || '');
  if(isProcessOnly(answer)){
