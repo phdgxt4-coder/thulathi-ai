@@ -19,8 +19,6 @@ const MODELS = [
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-120b', provider: 'groq', tier: 'mid' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
- { id: 'google/gemma-4-31b-it:free', provider: 'openrouter', tier: 'bulk' },
- { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', provider: 'openrouter', tier: 'bulk' },
 ];
 const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
 const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
