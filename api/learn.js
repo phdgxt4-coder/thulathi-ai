@@ -203,7 +203,8 @@ export default async function handler(req, res){
    deleted.push({ topic: topicOf(d), ok: del.ok, status: del.status });
   }
   const kept = docs.filter(d => !junk.includes(d)).map(topicOf).filter(Boolean);
-  return send(res, 200, { before: docs.length, deletedCount: deleted.filter(x => x.ok).length, deleted, after: docs.length - deleted.filter(x => x.ok).length, keptSample: kept.slice(0, 40) });
+  res.statusCode = 200; res.setHeader('Content-Type','application/json');
+  return res.end(JSON.stringify({ before: docs.length, deletedCount: deleted.filter(x => x.ok).length, deleted, after: docs.length - deleted.filter(x => x.ok).length, keptSample: kept.slice(0, 40) }));
  }
  const report = { ran: [], skipped: [], written: [], errors: [] };
  try {
