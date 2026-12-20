@@ -13,6 +13,8 @@ const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 
 /* ===== طوابق الموديلات: الأقوى للأول والثقيل، Lite للعادي، Gemma للكمية ===== */
 const MODELS = [
+ { id: 'gemini-3.8-flash', provider: 'gemini', tier: 'best' },
+ { id: 'gemini-3.5-flash', provider: 'gemini', tier: 'best' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
@@ -163,6 +165,8 @@ async function logRefusal(provider, question, phrase, attemptNo){
 }
 
 const COOLDOWN = new Map();
+const BREAKER = new Map(); // model id -> do-not-try-before timestamp (circuit breaker)
+const BREAK_MS = Number(process.env.ROUTER_BREAKER_MS || 5 * 60 * 1000);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 let LT_CACHE = { tok: '', exp: 0 };
@@ -242,6 +246,7 @@ export default async function handler(req, res) {
 
  const tried = [];
  let orDiag = 'openrouter-not-tried';
+ const diag = [];
  let refusedOnce = false;
 
  for (let cycle = 0; cycle < 2; cycle++) {
@@ -249,6 +254,7 @@ export default async function handler(req, res) {
  const msgs = pass === 0 ? withPolicy(body.messages) : clarified(withPolicy(body.messages));
  for (const m of plan) {
  const id = m.id;
+ if ((BREAKER.get(id) || 0) > Date.now()) { tried.push({ id, pass, skipped: 'breaker' }); continue; }
  if ((COOLDOWN.get(id) || 0) > Date.now()) { tried.push({ id, pass, skipped: 'cooldown' }); continue; }
  const payload = { ...body, messages: msgs };
  let a = await attemptModel(m.provider, payload, m.id);
@@ -258,6 +264,8 @@ export default async function handler(req, res) {
  }
  if (!a.ok) {
   if (a.status === 429 || a.status === 402 || a.status === 403 || a.status === 404) COOLDOWN.set(id, Date.now() + 60000);
+  BREAKER.set(id, Date.now() + BREAK_MS);
+  diag.push({ id, st: 'fail', status: a.status, body: String(a.error || '').slice(0, 400) });
   tried.push({ id, tier: m.tier, pass, status: a.status, error: String(a.error || '').slice(0, 120) });
   if (m.provider === 'openrouter') orDiag = 'fail status=' + a.status + ' body=' + String(a.error || '').slice(0, 150);
   logProviderError(m.provider, a.status, a.error, question, cycle + 1);
@@ -290,6 +298,8 @@ export default async function handler(req, res) {
  refusedOnce = true;
  logRefusal(id, question, (text.match(REFUSAL) || [text.slice(0, 40)])[0], pass + 1);
  tried.push({ id, pass, refused: true });
+ BREAKER.set(id, Date.now() + BREAK_MS);
+ diag.push({ id, st: 'empty', peek: JSON.stringify(String(text || '').slice(0, 200)) });
  if (m.provider === 'openrouter') orDiag = 'stream-ok-but-empty peek=' + JSON.stringify(String(text || '').slice(0, 120));
  try { await reader.cancel(); } catch (e) {}
  continue; // next provider on the same pass
@@ -306,6 +316,7 @@ export default async function handler(req, res) {
  res.setHeader('X-Zynex-Route', route.reason);
  res.setHeader('X-Zynex-Pass', String(pass + 1));
  res.setHeader('X-Zynex-Counter', String(counterRes || 'skipped'));
+ res.setHeader('X-Zynex-Diag', JSON.stringify(diag).replace(/[^\x20-\x7E]/g, ' ').slice(0, 900));
  res.setHeader('X-Zynex-Or', (String(orDiag) + ' key=' + (keyOf('openrouter') ? ('len' + keyOf('openrouter').length) : 'MISSING')).replace(/[^\x20-\x7E]/g, ' ').slice(0, 220));
  res.setHeader('X-Accel-Buffering', 'no');
  if (text) res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n');
@@ -345,6 +356,7 @@ export default async function handler(req, res) {
  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
  res.setHeader('Cache-Control', 'no-cache, no-transform');
  res.setHeader('X-Zynex-Fallback', '1');
+ res.setHeader('X-Zynex-Diag', JSON.stringify(diag).replace(/[^\x20-\x7E]/g, ' ').slice(0, 900));
  res.setHeader('X-Zynex-Or', (String(orDiag) + ' key=' + (keyOf('openrouter') ? ('len' + keyOf('openrouter').length) : 'MISSING')).replace(/[^\x20-\x7E]/g, ' ').slice(0, 220));
  res.setHeader('X-Zynex-Tried', JSON.stringify(tried).replace(/[^\x20-\x7E]/g, ' ').slice(0, 400));
  res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أرد دلوقتي. جرّب تبعت تاني بعد لحظة، ومفيش حاجة اتضاعت.' } }] }) + '\n\n');
