@@ -3,7 +3,7 @@
 const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
 const API_KEY = process.env.FIREBASE_API_KEY || '';
 const ROUTER = process.env.ROUTER_SELF_URL || 'https://thulathi-ai.vercel.app';
-const SECRET = process.env.LEARN_SECRET || '';
+const SECRET = process.env.CRON_SECRET || '';
 const LEARNER_EMAIL = process.env.ZYNEX_LEARNER_EMAIL || '';
 const LEARNER_PASS = process.env.ZYNEX_LEARNER_PASSWORD || '';
 const MAX_TOPICS = Number(process.env.LEARN_MAX_TOPICS || 5);
@@ -180,9 +180,14 @@ export const config = { maxDuration: 60 };
 
 export default async function handler(req, res){
  const url = new URL(req.url, 'http://x');
- if (SECRET && url.searchParams.get('key') !== SECRET) {
+ const presented = (String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim() || String(req.headers['x-cron-secret'] || '').trim());
+ if (!SECRET || presented !== SECRET) {
  res.statusCode = 403; res.setHeader('Content-Type', 'application/json');
  return res.end(JSON.stringify({ error: 'forbidden' }));
+ }
+ if (req.method !== 'GET' && req.method !== 'POST') {
+ res.statusCode = 405; res.setHeader('Content-Type', 'application/json');
+ return res.end(JSON.stringify({ error: 'method not allowed' }));
  }
  const report = { ran: [], skipped: [], written: [], errors: [] };
  try {
