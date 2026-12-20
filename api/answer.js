@@ -558,7 +558,7 @@ export default async function handler(req, res){
   const betterQuery = helperMode ? '' : ((await step(searchQueryFor(question), 1800)) || '');
   mark('query', tq);
   const ts = Date.now();
-  web = (await step(searchWeb(question, betterQuery), helperMode ? 2600 : 4500)) || { provider: 'none', results: [] };
+  web = (await step(searchWeb(question, betterQuery), helperMode ? 4000 : 4500)) || { provider: 'none', results: [] };
   mark('search', ts);
   if(tok) await step(bumpStat(tok, web.provider), 800);
  }
