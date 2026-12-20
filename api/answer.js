@@ -333,7 +333,7 @@ function isSmallTalk(q){
  return false;
 }
 
-const NF = (t) => /(مفيش في نتائج البحث|مش لاقي معلومة|مش قادر أرد)/.test(String(t || '').slice(0, 120));
+const NF = (t) => /(مفيش في نتائج البحث|مش لاقي معلومة|مش قادر أرد|لقيت نتائج بس الرد اتأخر)/.test(String(t || '').slice(0, 140));
 const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
 
 /* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
@@ -451,7 +451,7 @@ function isProcessOnly(t){
 export const config = { maxDuration: 30 };
 
 /* ميزانية زمنية صارمة: الرد لازم يطلع قبل ٢٠ ثانية حتى لو البحث أو الموديل اتأخر */
-const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 15000);
+const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 18000);
 let T0 = Date.now();
 const LEFT = () => BUDGET_MS - (Date.now() - T0);
 const step = (p, cap) => race(p, Math.max(600, Math.min(cap, LEFT() - 400)));
@@ -537,7 +537,7 @@ export default async function handler(req, res){
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
- if(!helperMode && best && bestScore >= 0.45 && String(best.answer || '').trim() !== NOT_FOUND){
+ if(best && bestScore >= 0.45 && String(best.answer || '').trim() !== NOT_FOUND && !NF(best.answer)){
  const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:cleanAnswer(best.answer), sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
@@ -548,9 +548,9 @@ export default async function handler(req, res){
  const selfQ = !smallTalk && SELFQ.test(String(question || ''));
  let web = { provider: 'none', results: [] };
  if(!smallTalk && !selfQ){
-  const betterQuery = (await step(searchQueryFor(question), 2500)) || '';
-  web = (await step(searchWeb(question, betterQuery), 5000)) || { provider: 'none', results: [] };
-  if(tok) await step(bumpStat(tok, web.provider), 1200);
+  const betterQuery = (await step(searchQueryFor(question), 1800)) || '';
+  web = (await step(searchWeb(question, betterQuery), 4500)) || { provider: 'none', results: [] };
+  if(tok) await step(bumpStat(tok, web.provider), 800);
  }
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
  const helper = helperMode;
@@ -572,7 +572,8 @@ export default async function handler(req, res){
  const SYS = smallTalk ? SYS_SMALLTALK : selfQ ? SYS_SELF : (helper ? SYS_HELPER + idLine : SYS_RESEARCHER + idLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
- let answer = cleanAnswer((await step(askModel(messages), 8000)) || '');
+ let answer = cleanAnswer((await step(askModel(messages), Math.max(6000, LEFT() - 1200))) || '');
+ if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages), Math.max(4000, LEFT() - 800))) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
