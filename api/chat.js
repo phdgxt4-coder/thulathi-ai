@@ -93,17 +93,30 @@ async function attemptModel(providerId, body, model) {
 
 /* عدّاد استخدام الموديلات في نفس مستند إحصاءات اليوم */
 async function bumpModel(model){
+ const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
+ const doc = `https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`;
+ const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9-]/g, '_');
  try{
   const tok = await learnerToken();
-  if(!tok) return;
-  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
-  const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9-]/g, '_');
-  await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents:commit`, {
+  if(!tok) return 'no-token';
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents:commit`, {
    method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
    body: JSON.stringify({ writes:[ { transform:{ document:`projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`,
     fieldTransforms:[ { fieldPath: key, increment:{ integerValue:'1' } } ] } } ] })
   });
- }catch(e){}
+  if(r.ok) return 'ok';
+  const first = r.status;
+  // fallback: read the counter, write it back as a plain field
+  const g = await fetch(doc, { headers:{ Authorization:'Bearer ' + tok } });
+  const gj = g.ok ? await g.json().catch(()=>null) : null;
+  const f = (gj && gj.fields) || {};
+  const cur = Number((f[key] && f[key].integerValue) || 0);
+  const p = await fetch(doc + '?updateMask.fieldPaths=' + encodeURIComponent(key), {
+   method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ fields: { [key]: { integerValue: String(cur + 1) } } })
+  });
+  return p.ok ? ('ok-patch') : ('fail-' + first + '/' + p.status);
+ }catch(e){ return 'err'; }
 }
 
 async function bestUsedToday(){
@@ -245,7 +258,7 @@ export default async function handler(req, res) {
   logProviderError(m.provider, a.status, a.error, question, cycle + 1);
   continue;
  }
- await bumpModel(m.id);
+ const counterRes = await bumpModel(m.id);
 
  const reader = a.stream.getReader();
  const dec = new TextDecoder();
@@ -286,6 +299,7 @@ export default async function handler(req, res) {
  res.setHeader('X-Zynex-Tier', m.tier);
  res.setHeader('X-Zynex-Route', route.reason);
  res.setHeader('X-Zynex-Pass', String(pass + 1));
+ res.setHeader('X-Zynex-Counter', String(counterRes || 'skipped'));
  res.setHeader('X-Accel-Buffering', 'no');
  if (text) res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n');
 
