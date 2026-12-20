@@ -194,7 +194,7 @@ export default async function handler(req, res){
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=300`, { headers: { Authorization: 'Bearer ' + tok } });
   const j = await r.json().catch(() => ({}));
   const docs = j.documents || [];
-  const REF = /(بينهم|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب |^طيب )/;
+  const REF = /(بينهم|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|(^|\s)ده(\s|$)|(^|\s)دي(\s|$)|برضه|نفسه|نفسها|^طب |^طيب )/;
   const isJunk = (t) => { const w = t.split(/\s+/).length; return REF.test(t) || /المستخدم:|المساعد:/.test(t) || (w <= 3 && t.indexOf(':') === -1); };
   const topicOf = (d) => String((d.fields && d.fields.topic && d.fields.topic.stringValue) || '').trim();
   const junk = docs.filter(d => { const t = topicOf(d); return t && isJunk(t); });
