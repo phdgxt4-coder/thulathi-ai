@@ -72,7 +72,7 @@ async function attemptModel(providerId, body, model) {
  if (FORCE429.includes(model)) return { ok: false, status: 429, error: 'forced-429 (test hook)', model, provider: providerId };
  const d = DEFS[providerId];
  const ac = new AbortController();
- const to = setTimeout(() => ac.abort(), 25000);
+ const to = setTimeout(() => ac.abort(), ATTEMPT_MS);
  try {
  const r = await fetch(d.url, {
  method: 'POST', signal: ac.signal,
@@ -167,6 +167,8 @@ async function logRefusal(provider, question, phrase, attemptNo){
 const COOLDOWN = new Map();
 const BREAKER = new Map(); // model id -> do-not-try-before timestamp (circuit breaker)
 const BREAK_MS = Number(process.env.ROUTER_BREAKER_MS || 5 * 60 * 1000);
+const ATTEMPT_MS = Number(process.env.ROUTER_ATTEMPT_MS || 9000); // one model may not hold a user for longer than this
+const BUDGET_MS = Number(process.env.ROUTER_BUDGET_MS || 20000); // the whole request gives up after this
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 let LT_CACHE = { tok: '', exp: 0 };
@@ -205,7 +207,9 @@ async function logProviderError(provider, status, snippet, question, round){
 
 export const config = { maxDuration: 60 };
 
+let T_START = Date.now();
 export default async function handler(req, res) {
+ T_START = Date.now();
  if (req.method === 'OPTIONS') { cors(res); res.statusCode = 204; return res.end(); }
  const path = (req.url || '/').split('?')[0];
  if (path === '/health' || path === '/api/health') {
@@ -253,6 +257,7 @@ export default async function handler(req, res) {
  for (let pass = 0; pass < 2; pass++) {
  const msgs = pass === 0 ? withPolicy(body.messages) : clarified(withPolicy(body.messages));
  for (const m of plan) {
+ if (Date.now() - T_START > BUDGET_MS) { tried.push({ id: m.id, pass, skipped: 'deadline' }); continue; }
  const id = m.id;
  if ((BREAKER.get(id) || 0) > Date.now()) { tried.push({ id, pass, skipped: 'breaker' }); continue; }
  if ((COOLDOWN.get(id) || 0) > Date.now()) { tried.push({ id, pass, skipped: 'cooldown' }); continue; }
