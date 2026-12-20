@@ -223,7 +223,9 @@ export default async function handler(req, res) {
  }
  if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' });
  let p; try { p = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'bad json' }); }
- FORCE429 = String(req.headers['x-zynex-force429'] || '').split(',').map(x => x.trim()).filter(Boolean);
+ const testKey = process.env.CRON_SECRET || '';
+ const adminOk = !!testKey && String(req.headers['x-zynex-admin'] || '') === testKey;
+ FORCE429 = adminOk ? String(req.headers['x-zynex-force429'] || '').split(',').map(x => x.trim()).filter(Boolean) : [];
  const body = { messages: Array.isArray(p.messages) ? p.messages : [] };
  if (typeof p.temperature === 'number') body.temperature = p.temperature;
  if (typeof p.max_tokens === 'number') body.max_tokens = p.max_tokens;
