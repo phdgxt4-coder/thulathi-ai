@@ -16,7 +16,7 @@ const MODELS = [
  { id: 'gemini-3.8-flash', provider: 'gemini', tier: 'best' },
  { id: 'gemini-3.5-flash', provider: 'gemini', tier: 'best' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
- { id: 'gemma-4-27b-it', provider: 'gemini', tier: 'bulk' },
+ { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-120b', provider: 'groq', tier: 'mid' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
  { id: 'google/gemma-4-31b-it:free', provider: 'openrouter', tier: 'bulk' },
