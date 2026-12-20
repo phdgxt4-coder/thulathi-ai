@@ -347,6 +347,8 @@ export default async function handler(req, res) {
  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
  res.setHeader('Cache-Control', 'no-cache, no-transform');
  res.setHeader('X-Zynex-Fallback', '1');
+ res.setHeader('X-Zynex-Or', (String(orDiag) + ' key=' + (keyOf('openrouter') ? ('len' + keyOf('openrouter').length) : 'MISSING')).replace(/[^\x20-\x7E]/g, ' ').slice(0, 220));
+ res.setHeader('X-Zynex-Tried', JSON.stringify(tried).replace(/[^\x20-\x7E]/g, ' ').slice(0, 400));
  res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أرد دلوقتي. جرّب تبعت تاني بعد لحظة، ومفيش حاجة اتضاعت.' } }] }) + '\n\n');
  res.write('data: [DONE]\n\n');
  return res.end();
