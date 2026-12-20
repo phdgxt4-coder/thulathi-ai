@@ -13,6 +13,8 @@ const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 
 /* ===== طوابق الموديلات: الأقوى للأول والثقيل، Lite للعادي، Gemma للكمية ===== */
 const MODELS = [
+ { id: 'gemini-3.8-flash', provider: 'gemini', tier: 'best' },
+ { id: 'gemini-3.5-flash', provider: 'gemini', tier: 'best' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
