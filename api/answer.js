@@ -560,7 +560,8 @@ export default async function handler(req, res){
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
- if(best && bestScore >= 0.45 && String(best.answer || '').trim() !== NOT_FOUND && !NF(best.answer)){
+ const shortQ = String(question).trim().split(/\s+/).length <= 4;
+ if(best && !contextDependent && bestScore >= (shortQ ? 0.7 : 0.45) && String(best.answer || '').trim() !== NOT_FOUND && !NF(best.answer)){
  const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:cleanAnswer(best.answer), sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
@@ -617,7 +618,7 @@ export default async function handler(req, res){
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(storeFlag && tok && web.results.length && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
+ if(storeFlag && tok && web.results.length && !contextDependent && !shortQ && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
  learned = await step(writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) }), 1500);
  }
  const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
