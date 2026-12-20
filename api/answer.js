@@ -474,6 +474,7 @@ export default async function handler(req, res){
  let voice = url.searchParams.get('voice') || '';
  let contextLine = url.searchParams.get('context') || '';
  let historyRaw = url.searchParams.get('history') || '';
+ let convId = url.searchParams.get('conv') || url.searchParams.get('conversation') || '';
  if(req.method === 'POST'){
  let b = '';
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
@@ -485,6 +486,8 @@ export default async function handler(req, res){
   if(p.voice) voice = String(p.voice);
   if(p.context) contextLine = String(p.context);
   if(p.history) historyRaw = typeof p.history === 'string' ? p.history : JSON.stringify(p.history);
+  if(p.conv) convId = String(p.conv);
+  if(p.conversation) convId = String(p.conversation);
  }catch(e){}
  }
  if(url.searchParams.get('search')){
@@ -546,9 +549,10 @@ export default async function handler(req, res){
  const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
  if(contextDependent) return send(res, 200, { source: 'clarify', provider: 'none', sources: [], answer: 'الفرق بين مين بالظبط؟ ابعتلي الحاجتين اللي عايز أقارنهم وأنا أقولك الفرق بينهم.' });
  const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
- const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0');
+ const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0') + (convId ? '|c' + String(convId).slice(0, 60) : '');
+ const cacheable = !contextDependent && (!helperMode || history.length > 0 || !!convId);
  const hit = CACHE.get(ck);
- if(hit && !contextDependent && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
+ if(hit && cacheable && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
 
  const MS = {}; const mark = (k, t0) => { MS[k] = Date.now() - t0; };
  try{
@@ -624,7 +628,7 @@ export default async function handler(req, res){
  learned = await step(writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) }), 1500);
  }
  const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
- if(!NF(payload.answer) && !contextDependent) CACHE.set(ck, { at: Date.now(), payload });
+ if(!NF(payload.answer) && cacheable) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
