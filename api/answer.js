@@ -451,7 +451,7 @@ function isProcessOnly(t){
 export const config = { maxDuration: 30 };
 
 /* ميزانية زمنية صارمة: الرد لازم يطلع قبل ٢٠ ثانية حتى لو البحث أو الموديل اتأخر */
-const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 18000);
+const BUDGET_MS = Number(process.env.ANSWER_BUDGET_MS || 25000);
 let T0 = Date.now();
 const LEFT = () => BUDGET_MS - (Date.now() - T0);
 const step = (p, cap) => race(p, Math.max(600, Math.min(cap, LEFT() - 400)));
@@ -548,8 +548,8 @@ export default async function handler(req, res){
  const selfQ = !smallTalk && SELFQ.test(String(question || ''));
  let web = { provider: 'none', results: [] };
  if(!smallTalk && !selfQ){
-  const betterQuery = (await step(searchQueryFor(question), 1800)) || '';
-  web = (await step(searchWeb(question, betterQuery), 4500)) || { provider: 'none', results: [] };
+  const betterQuery = helperMode ? '' : ((await step(searchQueryFor(question), 1800)) || '');
+  web = (await step(searchWeb(question, betterQuery), helperMode ? 4000 : 4500)) || { provider: 'none', results: [] };
   if(tok) await step(bumpStat(tok, web.provider), 800);
  }
  const ctx = web.results.map((x,i) => `[${i+1}] ${x.title} — ${x.url}\n${x.snippet || ''}`).join('\n\n');
