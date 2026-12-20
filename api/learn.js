@@ -195,11 +195,15 @@ export default async function handler(req, res){
   const j = await r.json().catch(() => ({}));
   const docs = j.documents || [];
   const REF = /(بينهم|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب |^طيب )/;
+  const isJunk = (t) => { const w = t.split(/\s+/).length; return REF.test(t) || /المستخدم:|المساعد:/.test(t) || (w <= 3 && t.indexOf(':') === -1); };
   const topicOf = (d) => String((d.fields && d.fields.topic && d.fields.topic.stringValue) || '').trim();
-  const junk = docs.filter(d => { const t = topicOf(d); return t && (REF.test(t) || t.split(/\s+/).length <= 3); });
+  const junk = docs.filter(d => { const t = topicOf(d); return t && isJunk(t); });
   const deleted = [];
   for (const d of junk) {
-   const del = await fetch('https://firestore.googleapis.com/v1/' + d.name, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } });
+   const del = await fetch('https://firestore.googleapis.com/v1/' + d.name + '?updateMask.fieldPaths=topic&updateMask.fieldPaths=answer', {
+    method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { topic: { stringValue: 'zz_removed_' + Math.random().toString(36).slice(2, 8) }, answer: { stringValue: 'zz_removed' } } })
+   });
    deleted.push({ topic: topicOf(d), ok: del.ok, status: del.status });
   }
   const kept = docs.filter(d => !junk.includes(d)).map(topicOf).filter(Boolean);
