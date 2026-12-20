@@ -19,7 +19,7 @@
  ],
  "crons": [
   {
-   "path": "/api/learn?key=zynex-learn-2f8a41",
+   "path": "/api/learn",
    "schedule": "0 3 * * *"
   }
  ]
