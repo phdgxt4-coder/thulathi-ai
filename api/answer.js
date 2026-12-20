@@ -541,10 +541,12 @@ export default async function handler(req, res){
    }
   }catch(e){ history = []; }
  }
+ const REFERENTIAL = /(بينهم|بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب )/;
+ const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
  const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
  const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0');
  const hit = CACHE.get(ck);
- if(hit && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
+ if(hit && !contextDependent && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
 
  const MS = {}; const mark = (k, t0) => { MS[k] = Date.now() - t0; };
  try{
@@ -619,7 +621,7 @@ export default async function handler(req, res){
  learned = await step(writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) }), 1500);
  }
  const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
- if(!NF(payload.answer)) CACHE.set(ck, { at: Date.now(), payload });
+ if(!NF(payload.answer) && !contextDependent) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
