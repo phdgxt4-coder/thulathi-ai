@@ -541,7 +541,7 @@ export default async function handler(req, res){
    }
   }catch(e){ history = []; }
  }
- const REFERENTIAL = /(بينهم|بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب )/;
+ const REFERENTIAL = /(بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|(^|\s)ده(\s|$)|(^|\s)دي(\s|$)|برضه|نفسه|نفسها|^طب )/;
  const looksLikeTopic = (q) => { const t = String(q).trim(); const w = t.split(/\s+/).length; return w >= 4 && !REFERENTIAL.test(t) && !/^(طب|طيب|و |ماشي|ايوه|أيوه)/.test(t); };
  const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
  if(contextDependent) return send(res, 200, { source: 'clarify', provider: 'none', sources: [], answer: 'الفرق بين مين بالظبط؟ ابعتلي الحاجتين اللي عايز أقارنهم وأنا أقولك الفرق بينهم.' });
