@@ -106,6 +106,8 @@ async function bumpModel(model){
   });
   if(r.ok) return 'ok';
   const first = r.status;
+  let e1 = '';
+  try { e1 = (await r.text()).slice(0, 200); } catch(e) {}
   // fallback: read the counter, write it back as a plain field
   const g = await fetch(doc, { headers:{ Authorization:'Bearer ' + tok } });
   const gj = g.ok ? await g.json().catch(()=>null) : null;
@@ -115,7 +117,10 @@ async function bumpModel(model){
    method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
    body: JSON.stringify({ fields: { [key]: { integerValue: String(cur + 1) } } })
   });
-  return p.ok ? ('ok-patch') : ('fail-' + first + '/' + p.status);
+  let e2 = '';
+  if(!p.ok){ try { e2 = (await p.text()).slice(0, 200); } catch(e) {} }
+  const msg = (first + ':' + e1 + '|' + p.status + ':' + e2).replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').slice(0, 180);
+  return p.ok ? 'ok-patch' : ('fail ' + msg);
  }catch(e){ return 'err'; }
 }
 
