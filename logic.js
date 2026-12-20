@@ -387,14 +387,56 @@ export function memoryBlock(notes, maxNotes, maxChars){
 }
 
 /* ===== أدوات: بحث وتشغيل كود ===== */
-export const TOOL_HELP = [
+export function toolHelp(allow){
+ allow = allow || {};
+ const lines = [
  "",
  "عندك أدوات تقدر تطلبها بالشكل ده في أي رد:",
  "- بحث في النت: [[بحث: كلمة البحث]]",
- "- تشغيل كود جافاسكريبت قصير: [[كود: js]] الكود هنا [[/كود]]",
- "استخدمها بس لما تحتاجها فعلًا. لما تطلب أداة، اكتب الطلب لوحده وبعده سطر واحد عن اللي بتعمله، واستنى النتيجة.",
- "بعد ما توصلك نتيجة الأداة، اكتب الرد النهائي واستشهد بالمصادر بأرقامها [1]، وماتقولش حاجة مش موجودة في النتائج."
-].join("\n");
+ "- تشغيل كود جافاسكريبت قصير: [[كود: js]] الكود هنا [[/كود]]"
+ ];
+ if(allow.github !== false){
+ lines.push(
+ "- جيت هب: [[جيت: {\"action\":\"read_file\",\"repo\":\"thulathi-ai\",\"path\":\"README.md\"}]]",
+ "  أكشنات جيت هب: list_repos | read_file (repo,path,ref) | create_branch (repo,branch,from) | commit_file (repo,branch,path,content,message) | open_pr (repo,head,base,title,body) | list_actions",
+ "  كل فرع لازم يبدأ بـ zynex/. ممنوع الدمج أو المسح أو الكتابة على main: لو المستخدم طلب كده، قول إنه محتاج موافقته واعرض عليه PR بدل ما تنفذ.",
+ "  الكتابة مسموحة على thulathi-ai و zynex-apk بس. أي عملية على جيت هب لازم تقول في ردك إيه اللي اتعمل على أنهي ريبو والرابط.",
+ );
+ }
+ lines.push("استخدمها بس لما تحتاجها فعلًا. لما تطلب أداة، اكتب الطلب لوحده وبعده سطر واحد عن اللي بتعمله، واستنى النتيجة.",
+ "بعد ما توصلك نتيجة الأداة، اكتب الرد النهائي واستشهد بالمصادر بأرقامها [1]، وماتقولش حاجة مش موجودة في النتائج.");
+ return lines.join("\n");
+}
+
+export const TOOL_HELP = toolHelp({});
+
+function ghSpec(raw){
+ let t = String(raw || "").trim();
+ if(!t) return null;
+ t = t.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'").replace(/,\s*([}\]])/g, "$1");
+ const a = t.indexOf("{"), b = t.lastIndexOf("}");
+ if(a !== -1 && b > a) t = t.slice(a, b + 1);
+ let obj = null;
+ const tries = [
+ t,
+ t.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":'),
+ t.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":').replace(/'/g, '"')
+ ];
+ for(const cand of tries){
+ try{ obj = JSON.parse(cand); break; }catch(e){ obj = null; }
+ }
+ if(!obj || typeof obj !== "object") return null;
+ const inner = (obj.args && typeof obj.args === "object") ? obj.args : null;
+ const action = String(obj.action || obj.tool || (inner && (inner.action || inner.tool)) || "").trim().toLowerCase();
+ if(!action) return null;
+ const src = inner || obj;
+ const args = {};
+ for(const k of Object.keys(src)){
+ if(k === "action" || k === "tool" || k === "args") continue;
+ args[k] = src[k];
+ }
+ return { action: action, args: args };
+}
 
 export function parseTools(text, allow){
  allow = allow || {};
@@ -413,6 +455,15 @@ export function parseTools(text, allow){
  let m;
  while((m = re.exec(out)) !== null){
  calls.push({ type:"code", lang:"js", code: String(m[2] || "").trim() });
+ }
+ out = out.replace(re, "").trim();
+ }
+ if(allow.github !== false){
+ const re = /\[\[جيت:\s*([\s\S]*?)\]\]/g;
+ let m;
+ while((m = re.exec(out)) !== null){
+ const spec = ghSpec(m[1]);
+ if(spec) calls.push({ type:"github", action: spec.action, args: spec.args });
  }
  out = out.replace(re, "").trim();
  }
@@ -461,6 +512,18 @@ export function toolResultText(tool){
  }
  if(tool.type === "code"){
  return "نتيجة تشغيل الكود:\n" + (tool.output || "(مفيش ناتج)");
+ }
+ if(tool.type === "github"){
+ const lines = ["نتيجة أداة جيت هب:"];
+ (tool.actions || []).forEach(a => {
+ if(!a) return;
+ lines.push("- " + (a.summary || a.error || "من غير نتيجة"));
+ if(a.url) lines.push("  الرابط: " + a.url);
+ const d = a.data || {};
+ if(d.content) lines.push("  محتوى الملف:\n" + d.content + (d.truncated ? "\n  (الباقي متقطع)" : ""));
+ if(Array.isArray(d.repos) && d.repos.length) lines.push("  الريبوهات: " + d.repos.map(r => r.name + (r.private ? " (خاص)" : "")).join(", "));
+ });
+ return lines.join("\n");
  }
  return "";
 }
