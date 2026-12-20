@@ -13,7 +13,7 @@ import {
   onSnapshot, addDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import * as L from "./logic.js?v=65";
+import * as L from "./logic.js?v=66";
 import * as APK from "./apk.js?v=72";
 
 /* ===================== أدوات ===================== */
@@ -83,6 +83,13 @@ let busy = false, view = "room", target = "auto", memFilter = "";
 let stick = true;
 
 const ROUTER = { id: "zynex", name: "ZYNEX", base: "https://thulathi-ai.vercel.app/v1", model: "" };
+
+/* أدوات جيت هب بتظهر للشخصيات بس لو السيرفر عنده مفتاح متظبط */
+let ghReady = false;
+(function ghProbe(){
+  const base = ROUTER.base.replace(/\/v1\/?$/, "");
+  fetch(base + "/api/github").then(r => r.json()).then(j => { ghReady = !!(j && j.configured); }).catch(() => { ghReady = false; });
+})();
 const FAIL_LINE = "مش قادر أرد دلوقتي. جرّب تاني بعد شوية.";
 /* خدمة بناء الـAPK: GitHub Actions على ريبو خاص — كل المنطق في apk.js */
 
@@ -460,6 +467,18 @@ function sourcesHtml(tool){
     "</div></div>";
 }
 
+function githubHtml(tool){
+  if(!tool || tool.type !== "github" || !tool.actions || !tool.actions.length) return "";
+  return '<div class="note"><b>جيت هب</b><div class="srcs">' +
+    tool.actions.map(x => {
+      const label = esc(String((x && (x.summary || x.error)) || "من غير نتيجة"));
+      return (x && x.url)
+        ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>"
+        : "<span>" + label + "</span>";
+    }).join("") +
+    "</div></div>";
+}
+
 const MARKER_LINE = /(^|\n)[ \t]*\[\[[^\]\n]{1,140}\]\][ \t]*(?=\n|$)/g;
 function bodyHtml(text, tool){
   text = String(text || "").replace(MARKER_LINE, "$1");
@@ -509,6 +528,7 @@ function bodyHtml(text, tool){
     return mdText(s.text);
   }).join("");
   html += sourcesHtml(tool);
+  html += githubHtml(tool);
   return html;
 }
 
@@ -1101,6 +1121,26 @@ async function send(){
   }
 }
 
+async function ghCall(call, who){
+  const u = auth.currentUser;
+  if(!u) return { ok: false, error: "signed_out", summary: "لازم تكون مسجل دخول عشان أدوات جيت هب تشتغل." };
+  let idToken = "";
+  try{ idToken = await u.getIdToken(); }catch(e){ return { ok: false, error: "no_token", summary: "مش قادر أجيب صلاحية الحساب." }; }
+  const args = Object.assign({}, call.args || {}, { persona: who || "" });
+  try{
+    const res = await fetch(ROUTER.base.replace(/\/v1\/?$/, "") + "/api/github", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: idToken, action: call.action, args: args })
+    });
+    const j = await res.json().catch(() => null);
+    if(!j) return { ok: false, error: "bad_response", summary: "السيرفر رجع رد مش مفهوم من أداة جيت هب." };
+    return j;
+  }catch(e){
+    return { ok: false, error: "network", summary: "مش قادر أوصل لسيرفر الأدوات." };
+  }
+}
+
 async function answer(personaId, text, history, userMsgId, routed){
   const p = personaById(personaId);
   const draft = { persona: personaId, name: p.name, text: "", __draft: true, routed: routed, ts: Date.now() };
@@ -1114,7 +1154,7 @@ async function answer(personaId, text, history, userMsgId, routed){
     ? "\n\nالمستخدم اختارك انت بالاسم (" + p.name + "). رد انت بنفسك وبأسلوبك وتخصصك، وماتسندش السؤال لشخصية تانية، وماتكتبش رد بدل حد غيرك."
     : "\n\nرد انت بس. ماتبدأش ردك باسمك ولا باسم أي شخصية تانية، وماتكتبش رد بدل حد غيرك.";
   const apkHelp = (personaId === "leo" && APK.apkJob()) ? APK.apkToolHelp() : "";
-  const sys = L.personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + ((canSearch || canCode) ? L.TOOL_HELP : "") + apkHelp;
+  const sys = L.personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + ((canSearch || canCode) ? L.toolHelp({ github: canCode && ghReady }) : "") + apkHelp;
   const apiMsgs = L.buildMessages(sys, history, { group: true, selfId: personaId, window: 24 });
   const onDelta = t => { draft.text = stripSpeaker(t, p.name); paintDraft(draft); };
 
@@ -1129,24 +1169,35 @@ async function answer(personaId, text, history, userMsgId, routed){
 
   let toolInfo = null;
   try{
-    const first = L.parseTools(out.text || "", { search: canSearch, code: canCode });
-    if(!first.calls.length && canCode){
+    const tools = { search: canSearch, code: canCode, github: canCode && ghReady };
+    let parsed = L.parseTools(out.text || "", tools);
+    if(!parsed.calls.length && canCode){
       const auto = firstJsBlock(out.text || "");
       if(auto){ const r = await runJS(auto); toolInfo = { type: "code", code: auto, output: r.output }; }
     }
-    if(first.calls.length){
-      if(first.calls[0].type === "search"){
-        const results = await L.searchWeb(first.calls[0].query);
-        toolInfo = { type: "search", query: first.calls[0].query, results: results };
+    let rounds = 0;
+    while(parsed.calls.length && rounds < 4){
+      const call = parsed.calls[0];
+      rounds++;
+      if(call.type === "search"){
+        const results = await L.searchWeb(call.query);
+        toolInfo = { type: "search", query: call.query, results: results };
+      }else if(call.type === "github"){
+        const res = await ghCall(call, p.name);
+        const prev = (toolInfo && toolInfo.type === "github" && toolInfo.actions) ? toolInfo.actions : [];
+        toolInfo = { type: "github", actions: prev.concat([res]) };
       }else{
-        const r = await runJS(first.calls[0].code);
-        toolInfo = { type: "code", code: first.calls[0].code, output: r.output };
+        const r = await runJS(call.code);
+        toolInfo = { type: "code", code: call.code, output: r.output };
       }
+      draft.tool = toolInfo;
+      paintDraft(draft);
       const follow = apiMsgs.concat([
         { role: "assistant", content: out.text || "" },
         { role: "user", content: L.toolResultText(toolInfo) }
       ]);
       out = await L.ask(ROUTER, "zynex", follow, onDelta, { base: ROUTER.base, model: "", temperature: 0.4 });
+      parsed = L.parseTools(out.text || "", tools);
     }
     if(!toolInfo && APK.apkJob() && personaId === "leo"){
       const apk = APK.apkParse(out.text || "");
