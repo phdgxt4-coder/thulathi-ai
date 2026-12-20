@@ -1,3 +1,4 @@
+// Cache rule: keyed by question + voice + persona + store; a not-found answer is never stored or served.
 // ZYNEX answer path: store first, then live web search, then the model. Learns from real questions.
 const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
 const API_KEY = process.env.FIREBASE_API_KEY || '';
