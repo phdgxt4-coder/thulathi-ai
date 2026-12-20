@@ -473,6 +473,7 @@ export default async function handler(req, res){
  let storeFlag = url.searchParams.get('store') !== 'false';
  let voice = url.searchParams.get('voice') || '';
  let contextLine = url.searchParams.get('context') || '';
+ let historyRaw = url.searchParams.get('history') || '';
  if(req.method === 'POST'){
  let b = '';
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
@@ -483,6 +484,7 @@ export default async function handler(req, res){
   if(p.store === false || p.store === 'false') storeFlag = false;
   if(p.voice) voice = String(p.voice);
   if(p.context) contextLine = String(p.context);
+  if(p.history) historyRaw = typeof p.history === 'string' ? p.history : JSON.stringify(p.history);
  }catch(e){}
  }
  if(url.searchParams.get('search')){
@@ -527,7 +529,20 @@ export default async function handler(req, res){
  if(!question) return send(res, 400, { error: 'question required' });
 
  const helperMode = String(voice).toLowerCase() === 'helper';
- const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0');
+ let history = [];
+ if(historyRaw){
+  try{
+   const arr = typeof historyRaw === 'string' ? JSON.parse(historyRaw) : historyRaw;
+   if(Array.isArray(arr)){
+    history = arr.slice(-8).map(m => ({
+     role: (m && String(m.role).toLowerCase() === 'assistant') ? 'assistant' : 'user',
+     content: String((m && m.content) || '').slice(0, 600)
+    })).filter(m => m.content.trim());
+   }
+  }catch(e){ history = []; }
+ }
+ const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
+ const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0');
  const hit = CACHE.get(ck);
  if(hit && Date.now() - hit.at < CACHE_TTL && !NF(hit.payload.answer)) return send(res, 200, { ...hit.payload, cached: true });
 
@@ -581,7 +596,7 @@ export default async function handler(req, res){
  const SYS_SELF = 'أنت المساعد اللي جوه التطبيق. رد على سؤال «انت مين» أو عن التطبيق من السياق اللي تحت، بجملة أو اتنين، من غير أي تدوير ولا ذكر ZYNEX.' + idLine;
  const SYS = smallTalk ? SYS_SMALLTALK : selfQ ? SYS_SELF : (helper ? SYS_HELPER + idLine : SYS_RESEARCHER + idLine);
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
- const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
+ const messages = [ { role:'system', content: SYS + skillBlock }, ...history, { role:'user', content: userMsg } ];
  const tm = Date.now();
  let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), helperMode ? Math.min(9000, Math.max(5000, LEFT() - 1200)) : Math.max(6000, LEFT() - 1200))) || '');
  mark('model', tm);
