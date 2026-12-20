@@ -43,6 +43,8 @@ async function token(){
  return j.idToken;
 }
 
+const STORE_CACHE = { at: 0, entries: [] };
+const STORE_TTL = 5 * 60 * 1000;
 async function readStore(tok){
  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/knowledge?pageSize=400`, { headers:{ Authorization:'Bearer '+tok } });
  const j = await r.json().catch(()=>({}));
@@ -402,9 +404,9 @@ async function searchWebLegacy(q){
  return { provider:'none', results: [], tried: chain };
 }
 
-async function askModel(messages){
+async function askModel(messages, maxTokens){
  const r = await fetch(ROUTER + '/v1/chat/completions', {
- method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ messages })
+ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(maxTokens ? { messages, max_tokens: maxTokens } : { messages })
  });
  if(!r.ok) return '';
  const ct = r.headers.get('content-type') || '';
@@ -534,7 +536,10 @@ export default async function handler(req, res){
  let tok = '';
  { const t = Date.now(); try{ tok = (await step(token(), 2500)) || ''; }catch(e){ tok = ''; } mark('token', t); }
  let entries = [];
- { const t = Date.now(); if(tok){ try{ entries = (await step(readStore(tok), 2500)) || []; }catch(e){ entries = []; } } mark('store', t); }
+ { const t = Date.now();
+  if(tok && Date.now() - STORE_CACHE.at < STORE_TTL){ entries = STORE_CACHE.entries; }
+  else if(tok){ try{ entries = (await step(readStore(tok), 2500)) || []; if(entries.length) STORE_CACHE.at = Date.now(), STORE_CACHE.entries = entries; }catch(e){ entries = []; } }
+  mark('store', t); }
 
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
@@ -578,16 +583,16 @@ export default async function handler(req, res){
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, { role:'user', content: userMsg } ];
  const tm = Date.now();
- let answer = cleanAnswer((await step(askModel(messages), Math.max(6000, LEFT() - 1200))) || '');
+ let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), Math.max(6000, LEFT() - 1200))) || '');
  mark('model', tm);
- if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages), Math.max(4000, LEFT() - 800))) || '');
+ if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), Math.max(4000, LEFT() - 800))) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
-  answer = cleanAnswer((await step(askModel(strict), 4000)) || '');
+  answer = cleanAnswer((await step(askModel(strict, 900), 4000)) || '');
  }
  if(!smallTalk && /^مفيش في نتائج البحث/.test(String(answer).trim()) && /v?\d+\.\d+/.test(ctx)){
   const extract = [ { role:'system', content: SYS + '\n- النتائج تحت فيها أرقام إصدارات. اكتب الرقم الظاهر نفسه ومعاه المصدر والتاريخ، ومتقولش إنك مش لاقي.' }, { role:'user', content: userMsg } ];
-  answer = cleanAnswer((await step(askModel(extract), 5000)) || answer);
+  answer = cleanAnswer((await step(askModel(extract, 900), 5000)) || answer);
  }
  if(!smallTalk && !answer) answer = 'لقيت نتائج بس الرد اتأخر. جرّب تبعت السؤال تاني بعد لحظة.';
  if(!smallTalk && (isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim()))) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
