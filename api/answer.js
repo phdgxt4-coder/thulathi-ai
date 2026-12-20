@@ -542,6 +542,7 @@ export default async function handler(req, res){
   }catch(e){ history = []; }
  }
  const REFERENTIAL = /(بينهم|بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب )/;
+ const looksLikeTopic = (q) => { const t = String(q).trim(); const w = t.split(/\s+/).length; return w >= 4 && !REFERENTIAL.test(t) && !/^(طب|طيب|و |ماشي|ايوه|أيوه)/.test(t); };
  const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
  if(contextDependent) return send(res, 200, { source: 'clarify', provider: 'none', sources: [], answer: 'الفرق بين مين بالظبط؟ ابعتلي الحاجتين اللي عايز أقارنهم وأنا أقولك الفرق بينهم.' });
  const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
@@ -619,7 +620,7 @@ export default async function handler(req, res){
  if(!answer) return send(res, 502, { error: 'no answer' });
 
  let learned = null;
- if(storeFlag && tok && web.results.length && !contextDependent && !shortQ && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
+ if(storeFlag && tok && web.results.length && !contextDependent && !history.length && looksLikeTopic(question) && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
  learned = await step(writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) }), 1500);
  }
  const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
