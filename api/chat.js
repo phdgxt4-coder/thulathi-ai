@@ -4,8 +4,8 @@ const DEFS = {
   models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'], env: 'GEMINI_KEY' },
  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b',
   models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'], env: 'GROQ_KEY' },
- openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-3-27b-it:free',
-  models: ['google/gemma-3-27b-it:free', 'meta-llama/llama-3.3-70b-instruct:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
+ openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free',
+  models: ['meta-llama/llama-3.3-70b-instruct:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
  cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024',
   models: ['command-r7b-12-2024', 'command-a-plus-05-2026'], env: 'COHERE_KEY' },
 };
@@ -19,7 +19,7 @@ const MODELS = [
  { id: 'gemma-4-27b-it', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-120b', provider: 'groq', tier: 'mid' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
- { id: 'google/gemma-3-27b-it:free', provider: 'openrouter', tier: 'bulk' },
+ { id: 'meta-llama/llama-3.3-70b-instruct:free', provider: 'openrouter', tier: 'bulk' },
 ];
 const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
 const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
