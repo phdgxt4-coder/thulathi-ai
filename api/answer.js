@@ -543,6 +543,7 @@ export default async function handler(req, res){
  }
  const REFERENTIAL = /(بينهم|بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|كده|دول|ده|دي|برضه|نفسه|نفسها|^طب )/;
  const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
+ if(contextDependent) return send(res, 200, { source: 'clarify', provider: 'none', sources: [], answer: 'الفرق بين مين بالظبط؟ ابعتلي الحاجتين اللي عايز أقارنهم وأنا أقولك الفرق بينهم.' });
  const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
  const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0');
  const hit = CACHE.get(ck);
