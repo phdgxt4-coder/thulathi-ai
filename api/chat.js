@@ -4,8 +4,8 @@ const DEFS = {
   models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'], env: 'GEMINI_KEY' },
  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b',
   models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'], env: 'GROQ_KEY' },
- cloudflare: { url: '', model: '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
-  models: ['@cf/meta/llama-3.1-8b-instruct-fp8-fast'], env: 'CLOUDFLARE_AI_TOKEN', accountEnv: 'CLOUDFLARE_AI_ACCOUNT' },
+ cloudflare: { url: '', model: '@cf/meta/llama-4-scout-17b-16e-instruct',
+  models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'], env: 'CLOUDFLARE_AI_TOKEN', accountEnv: 'CLOUDFLARE_AI_ACCOUNT' },
  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-4-31b-it:free',
   models: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
  cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024',
@@ -18,13 +18,16 @@ const MODELS = [
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
- { id: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', provider: 'cloudflare', tier: 'bulk' },
+ { id: '@cf/meta/llama-4-scout-17b-16e-instruct', provider: 'cloudflare', tier: 'bulk' },
+ { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', provider: 'cloudflare', tier: 'bulk' },
 ];
 const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
 const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
 /* Cloudflare Workers AI: حصة النيورونات اليومية بتتشارك بين كل الموديلات، فبنعدّها ونشيل المزود لما تخلص */
 const CF_DAILY_NEURONS = Number(process.env.CF_DAILY_NEURONS || 9000);
 const CF_NEURONS_PER_CALL = Number(process.env.CF_NEURONS_PER_CALL || 1);
+const CF_COST = { '@cf/meta/llama-3.3-70b-instruct-fp8-fast': 100, '@cf/meta/llama-4-scout-17b-16e-instruct': 20 };
+const cfCost = (model) => Number(CF_COST[model] || CF_NEURONS_PER_CALL);
 const dayKey = () => new Date().toISOString().slice(0, 10);
 
 function classify(msgs){
@@ -114,7 +117,7 @@ async function bumpModel(model, provider){
    method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
    body: JSON.stringify({ writes:[ { transform:{ document:`projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`,
     fieldTransforms:[ { fieldPath: key, increment:{ integerValue:'1' } },
-     ...(provider === 'cloudflare' ? [ { fieldPath: 'cf_neurons', increment:{ integerValue:String(CF_NEURONS_PER_CALL) } } ] : []) ] } } ] })
+     ...(provider === 'cloudflare' ? [ { fieldPath: 'cf_neurons', increment:{ integerValue:String(cfCost(model)) } } ] : []) ] } } ] })
   });
   if(r.ok) return 'ok';
   const first = r.status;
@@ -129,7 +132,7 @@ async function bumpModel(model, provider){
   let mask = encodeURIComponent(key);
   if (provider === 'cloudflare') {
    const curN = Number((f.cf_neurons && f.cf_neurons.integerValue) || 0);
-   fields.cf_neurons = { integerValue: String(curN + CF_NEURONS_PER_CALL) };
+   fields.cf_neurons = { integerValue: String(curN + cfCost(model)) };
    mask += ',' + encodeURIComponent('cf_neurons');
   }
   const p = await fetch(doc + '?updateMask.fieldPaths=' + mask, {
