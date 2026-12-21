@@ -1,3 +1,4 @@
+// Chain: Gemini, then Groq, then Cloudflare Workers AI (llama-4-scout, then the 70B) when its daily neurons are not spent.
 // ZYNEX router on Vercel: keys stay server-side, SSE streaming, provider failover.
 const DEFS = {
  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.5-flash-lite',
