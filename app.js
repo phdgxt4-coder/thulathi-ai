@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import * as L from "./logic.js?v=66";
-import * as APK from "./apk.js?v=72";
+import * as APK from "./apk.js?v=74";
 
 /* ===================== أدوات ===================== */
 const $ = id => document.getElementById(id);
@@ -1026,11 +1026,13 @@ function memoryCol(){ return collection(db, "users", uid, "memory"); }
 
 function watchThread(){
   if(unsubMsgs) unsubMsgs();
+  let firstSnap = true;
   unsubMsgs = onSnapshot(query(threadCol(), orderBy("ts")), snap => {
     msgs = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
     renderRoomState();
     renderThread();
     scrollDown();
+    if(firstSnap){ firstSnap = false; setTimeout(() => { apkReconcile(); }, 800); }
   }, () => { toast("مش قادر أقرا المحادثة."); });
 }
 
@@ -1342,6 +1344,27 @@ async function apkSaveCard(jobId, patch){
   Object.assign(row.file, patch);
   renderThread();
   try{ await setDoc(doc(threadCol(), row.id), { file: row.file }, { merge: true }); }catch(e){}
+}
+async function apkReconcile(){
+  const stuck = msgs.filter(m => m.file && m.file.job && ["uploading", "opening", "building"].includes(m.file.state));
+  for(const m of stuck){
+    const job = m.file.job;
+    try{
+      if(m.file.state === "building"){
+        const st = await APK.apkWatch(job);
+        if(st && st.state === "built") await apkSaveCard(job, { state: "built", pct: 100, bytes: st.size || 0, stage: "", error: "" });
+        else await apkSaveCard(job, { state: "failed", pct: 100, stage: (st && st.state === "sign-error") ? "sign" : "build", error: (st && (st.error || st.msg)) || "البناء وقف." });
+        continue;
+      }
+      const st = await APK.apkStatus(job);
+      const s = st && st.state;
+      if(s === "built") await apkSaveCard(job, { state: "built", pct: 100, bytes: (st && st.size) || 0 });
+      else if(s === "ready") await apkSaveCard(job, { state: "ready", pct: 100, files: (st && st.files) || m.file.files || 0 });
+      else if(s === "building"){ APK.apkWatch(job).then(r => { if(r && r.state === "built") apkSaveCard(job, { state: "built", pct: 100, bytes: r.size || 0 }); }); }
+      else if(s === "build-error" || s === "sign-error" || s === "error") await apkSaveCard(job, { state: "failed", stage: s === "sign-error" ? "sign" : "build", error: (st && st.msg) || "" });
+      else await apkSaveCard(job, { state: "failed", stage: "", error: "الشغل اتقطع قبل ما يخلص. ارفع الملف تاني." });
+    }catch(e){ /* الشبكة وقعت — نسيب الكارت زي ما هو */ }
+  }
 }
 document.addEventListener("apk-card", async ev => {
   const d = ev.detail || {};

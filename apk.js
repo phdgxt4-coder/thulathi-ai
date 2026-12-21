@@ -159,17 +159,38 @@ function b64ToText(b64){
   for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder("utf-8").decode(bytes);
 }
+async function blobText(p){
+  let sha = null, size = null;
+  try{
+    const meta = await gh(repoPath("/contents/" + p + "?ref=" + GH.branch)).then(r => r.json());
+    if(meta && meta.sha){ sha = meta.sha; size = meta.size; }
+  }catch(e){ /* الملف كبير أوي على contents — بندور عليه في الشجرة */ }
+  if(!sha){
+    const t = await gh(repoPath("/git/trees/" + GH.branch + "?recursive=1")).then(r => r.json());
+    const hit = (t.tree || []).find(x => x.path === p && x.type === "blob");
+    if(!hit) throw new Error("الملف مش موجود");
+    sha = hit.sha;
+    size = hit.size;
+  }
+  const b = await gh(repoPath("/git/blobs/" + sha)).then(r => r.json());
+  return { text: b64ToText(b && b.content), size: size || 0 };
+}
 export async function apkRead(path){
   if(!JOB) throw new Error("مفيش ملف مفتوح");
   const p = "jobs/" + JOB.id + "/src/" + path;
   let meta = null;
   try{ meta = await gh(repoPath("/contents/" + p + "?ref=" + GH.branch)).then(r => r.json()); }
   catch(e){ meta = null; }
-  if(meta && meta.size > 900000 && meta.sha){
+  if(meta && typeof meta.size === "number" && meta.size > 900000 && meta.sha){
     const b = await gh(repoPath("/git/blobs/" + meta.sha)).then(r => r.json());
     return b64ToText(b && b.content);
   }
-  return readRaw(p);
+  try{
+    return await readRaw(p);
+  }catch(e){
+    const got = await blobText(p);
+    return got.text;
+  }
 }
 export async function apkSearch(q){
   if(!JOB) return [];
@@ -216,6 +237,16 @@ export async function apkBuild(onStep){
     stage: st.state === "sign-error" ? "sign" : "build",
     error: tail || st.msg || "البناء وقف من غير رسالة."
   };
+}
+export async function apkWatch(jobId){
+  if(!jobId) return null;
+  const keep = JOB && JOB.id === jobId ? JOB : { id: jobId, name: "app.apk", files: 0 };
+  apkSetJob({ id: jobId, name: keep.name || "app.apk", files: keep.files || 0, state: "ready" });
+  return await waitState(jobId, ["built", "build-error", "sign-error"], null, 900000);
+}
+export async function apkStatus(jobId){
+  if(!jobId) return null;
+  return await readJson("jobs/" + jobId + "/status.json");
 }
 export async function apkDownload(){
   if(!JOB) return null;
