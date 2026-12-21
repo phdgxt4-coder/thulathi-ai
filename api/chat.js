@@ -4,6 +4,8 @@ const DEFS = {
   models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'], env: 'GEMINI_KEY' },
  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b',
   models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'], env: 'GROQ_KEY' },
+ cloudflare: { url: '', model: '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+  models: ['@cf/meta/llama-3.1-8b-instruct-fp8-fast'], env: 'CLOUDFLARE_AI_TOKEN', accountEnv: 'CLOUDFLARE_AI_ACCOUNT' },
  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-4-31b-it:free',
   models: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
  cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024',
@@ -16,9 +18,13 @@ const MODELS = [
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'mid' },
  { id: 'gemini-3.5-flash-lite', provider: 'gemini', tier: 'bulk' },
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
+ { id: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', provider: 'cloudflare', tier: 'bulk' },
 ];
 const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
 const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
+/* Cloudflare Workers AI: حصة النيورونات اليومية بتتشارك بين كل الموديلات، فبنعدّها ونشيل المزود لما تخلص */
+const CF_DAILY_NEURONS = Number(process.env.CF_DAILY_NEURONS || 9000);
+const CF_NEURONS_PER_CALL = Number(process.env.CF_NEURONS_PER_CALL || 1);
 const dayKey = () => new Date().toISOString().slice(0, 10);
 
 function classify(msgs){
@@ -32,12 +38,13 @@ function classify(msgs){
  return { tier: heavy ? 'best' : (light ? 'bulk' : 'mid'), reason, wantsCode, heavy, light };
 }
 
-function planFor(msgs, usedToday){
+function planFor(msgs, usedToday, cfSpent){
  const c = classify(msgs);
  let tier = c.tier, reason = c.reason;
  if (usedToday < BEST_PER_DAY && tier !== 'best' && (c.heavy || c.wantsCode)) { tier = 'best'; reason = c.reason + '+firstOfDay'; }
  const rank = { best: 0, mid: 1, bulk: 2 };
- const usable = MODELS.filter(m => DEFS[m.provider] && keyOf(m.provider) && !SKIP_MODELS().includes(m.id) && !disabled().includes(m.provider));
+ const cfOk = Number(cfSpent || 0) < CF_DAILY_NEURONS;
+ const usable = MODELS.filter(m => DEFS[m.provider] && keyOf(m.provider) && !SKIP_MODELS().includes(m.id) && !disabled().includes(m.provider) && !(m.provider === 'cloudflare' && !cfOk));
  const primary = usable.filter(m => m.tier === tier);
  const rest = usable.filter(m => m.tier !== tier).sort((a, b) => rank[a.tier] - rank[b.tier]);
  return { plan: [...primary, ...rest], tier, reason, classified: c };
@@ -51,9 +58,18 @@ function cors(res) {
  res.setHeader('Vary', 'Origin');
 }
 const send = (res, code, obj) => { cors(res); res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(obj)); };
-const order = () => (process.env.ROUTER_ORDER || 'gemini,groq,openrouter,cohere').split(',').map(s => s.trim()).filter(id => DEFS[id]);
+const order = () => (process.env.ROUTER_ORDER || 'gemini,groq,cloudflare,openrouter,cohere').split(',').map(s => s.trim()).filter(id => DEFS[id]);
 const disabled = () => (process.env.ROUTER_DISABLED || '').split(',').map(s => s.trim()).filter(Boolean);
-const keyOf = (id) => process.env[DEFS[id].env] || '';
+const cfToken = () => process.env.CLOUDFLARE_AI_TOKEN || '';
+const cfAccount = () => process.env.CLOUDFLARE_AI_ACCOUNT || '';
+const keyOf = (id) => {
+ if (!DEFS[id]) return '';
+ if (id === 'cloudflare') return (cfToken() && cfAccount()) ? cfToken() : '';
+ return process.env[DEFS[id].env] || '';
+};
+const urlOf = (id) => id === 'cloudflare'
+ ? 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(cfAccount()) + '/ai/v1/chat/completions'
+ : (DEFS[id] && DEFS[id].url) || '';
 const ready = (id) => !!keyOf(id) && !disabled().includes(id);
 
 function readBody(req) {
@@ -68,11 +84,10 @@ function readBody(req) {
 let FORCE429 = [];
 async function attemptModel(providerId, body, model) {
  if (FORCE429.includes(model)) return { ok: false, status: 429, error: 'forced-429 (test hook)', model, provider: providerId };
- const d = DEFS[providerId];
  const ac = new AbortController();
  const to = setTimeout(() => ac.abort(), ATTEMPT_MS);
  try {
- const r = await fetch(d.url, {
+ const r = await fetch(urlOf(providerId), {
  method: 'POST', signal: ac.signal,
  headers: {
  'Content-Type': 'application/json',
@@ -88,7 +103,7 @@ async function attemptModel(providerId, body, model) {
 }
 
 /* عدّاد استخدام الموديلات في نفس مستند إحصاءات اليوم */
-async function bumpModel(model){
+async function bumpModel(model, provider){
  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
  const doc = `https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`;
  const key = 'm_' + String(model || '').replace(/[^A-Za-z0-9]/g, '_');
@@ -98,7 +113,8 @@ async function bumpModel(model){
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents:commit`, {
    method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
    body: JSON.stringify({ writes:[ { transform:{ document:`projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`,
-    fieldTransforms:[ { fieldPath: key, increment:{ integerValue:'1' } } ] } } ] })
+    fieldTransforms:[ { fieldPath: key, increment:{ integerValue:'1' } },
+     ...(provider === 'cloudflare' ? [ { fieldPath: 'cf_neurons', increment:{ integerValue:String(CF_NEURONS_PER_CALL) } } ] : []) ] } } ] })
   });
   if(r.ok) return 'ok';
   const first = r.status;
@@ -109,9 +125,16 @@ async function bumpModel(model){
   const gj = g.ok ? await g.json().catch(()=>null) : null;
   const f = (gj && gj.fields) || {};
   const cur = Number((f[key] && f[key].integerValue) || 0);
-  const p = await fetch(doc + '?updateMask.fieldPaths=' + encodeURIComponent(key), {
+  const fields = { [key]: { integerValue: String(cur + 1) } };
+  let mask = encodeURIComponent(key);
+  if (provider === 'cloudflare') {
+   const curN = Number((f.cf_neurons && f.cf_neurons.integerValue) || 0);
+   fields.cf_neurons = { integerValue: String(curN + CF_NEURONS_PER_CALL) };
+   mask += ',' + encodeURIComponent('cf_neurons');
+  }
+  const p = await fetch(doc + '?updateMask.fieldPaths=' + mask, {
    method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
-   body: JSON.stringify({ fields: { [key]: { integerValue: String(cur + 1) } } })
+   body: JSON.stringify({ fields })
   });
   let e2 = '';
   if(!p.ok){ try { e2 = (await p.text()).slice(0, 200); } catch(e) {} }
@@ -132,6 +155,19 @@ async function bestUsedToday(){
   let n = 0;
   for(const k of Object.keys(f)){ if(k.startsWith('m_')) n += Number(f[k].integerValue || 0); }
   return n;
+ }catch(e){ return 0; }
+}
+
+async function cfNeuronsToday(){
+ try{
+  const tok = await learnerToken();
+  if(!tok) return 0;
+  const P = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${P}/databases/(default)/documents/searchStats/${dayKey()}`, { headers:{ Authorization:'Bearer ' + tok } });
+  if(!r.ok) return 0;
+  const j = await r.json().catch(()=>null);
+  const f = (j && j.fields) || {};
+  return Number((f.cf_neurons && f.cf_neurons.integerValue) || 0);
  }catch(e){ return 0; }
 }
 
@@ -211,14 +247,17 @@ export default async function handler(req, res) {
  if (req.method === 'OPTIONS') { cors(res); res.statusCode = 204; return res.end(); }
  const path = (req.url || '/').split('?')[0];
  if (path === '/health' || path === '/api/health') {
- return send(res, 200, { ok: true, order: order().map(id => ({ id, model: DEFS[id].model, configured: !!keyOf(id), disabled: disabled().includes(id) })) });
+ const cfSpent = await cfNeuronsToday();
+ return send(res, 200, { ok: true, order: order().map(id => ({ id, model: DEFS[id].model, configured: !!keyOf(id), disabled: disabled().includes(id),
+  ...(id === 'cloudflare' ? { neuronsToday: cfSpent, neuronBudget: CF_DAILY_NEURONS, hasToken: !!cfToken(), hasAccount: !!cfAccount() } : {}) })) });
  }
  if (path === '/v1/route' || path === '/api/route') {
  const q = (req.url.split('q=')[1] || '').split('&')[0];
  const msgs = [{ role: 'user', content: decodeURIComponent(q || '') }];
  const used = await bestUsedToday();
- const r = planFor(msgs, used);
- return send(res, 200, { tier: r.tier, reason: r.reason, usedToday: used, bestPerDay: BEST_PER_DAY, plan: r.plan.map(m => ({ model: m.id, provider: m.provider, tier: m.tier })) });
+ const cfSpent = await cfNeuronsToday();
+ const r = planFor(msgs, used, cfSpent);
+ return send(res, 200, { tier: r.tier, reason: r.reason, usedToday: used, bestPerDay: BEST_PER_DAY, cfNeurons: cfSpent, cfBudget: CF_DAILY_NEURONS, plan: r.plan.map(m => ({ model: m.id, provider: m.provider, tier: m.tier })) });
  }
  if (path === '/admin/route' || path === '/api/admin/route') {
  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -238,7 +277,8 @@ export default async function handler(req, res) {
  if (!body.messages.length) return send(res, 400, { error: 'no messages' });
 
  const usedToday = await bestUsedToday();
- const route = planFor(body.messages, usedToday);
+ const cfSpent = await cfNeuronsToday();
+ const route = planFor(body.messages, usedToday, cfSpent);
  const plan = route.plan;
  if (!plan.length) return send(res, 503, { error: 'no provider available' });
 
@@ -275,7 +315,7 @@ export default async function handler(req, res) {
   logProviderError(m.provider, a.status, a.error, question, cycle + 1);
   continue;
  }
- const counterRes = await bumpModel(m.id);
+ const counterRes = await bumpModel(m.id, m.provider);
 
  const reader = a.stream.getReader();
  const dec = new TextDecoder();
