@@ -8,7 +8,45 @@ const SMALL_BYTES = 4 * 1024 * 1024;
 const ALLOW = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const BASE = process.env.PUBLIC_BASE || 'https://thulathi-ai.vercel.app';
 
-const token = () => String(process.env.ZYNEX_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+let LIVE_TOKEN = '';
+const envToken = () => String(process.env.ZYNEX_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+const token = () => LIVE_TOKEN || envToken();
+
+const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
+const FS = () => 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
+
+async function learnerToken(){
+ const KEY = process.env.FIREBASE_API_KEY || '';
+ const em = process.env.ZYNEX_LEARNER_EMAIL || '';
+ const pw = process.env.ZYNEX_LEARNER_PASSWORD || '';
+ if(!KEY || !em || !pw) return '';
+ const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(KEY), {
+  method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email: em, password: pw, returnSecureToken: true })
+ });
+ const j = await r.json().catch(() => null);
+ return (r.ok && j && j.idToken) || '';
+}
+
+let OWNER_TOKEN = { tok: '', at: 0 };
+async function ownerToken(){
+ if(OWNER_TOKEN.tok && Date.now() - OWNER_TOKEN.at < 5 * 60 * 1000) return OWNER_TOKEN.tok;
+ const lt = await learnerToken();
+ if(!lt) return '';
+ const allow = String(process.env.ZYNEX_TOOL_EMAILS || 'phdgxt4@gmail.com').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+ const r = await fetch(FS() + '/githubAuth?pageSize=50', { headers:{ Authorization:'Bearer ' + lt } });
+ const j = r.ok ? await r.json().catch(() => null) : null;
+ const docs = (j && j.documents) || [];
+ for(const d of docs){
+  const f = d.fields || {};
+  const em = String((f.email && f.email.stringValue) || '').toLowerCase();
+  const tk = String((f.token && f.token.stringValue) || '');
+  if(tk && (allow.indexOf(em) !== -1 || (em === '' && docs.length === 1))){
+   OWNER_TOKEN = { tok: tk, at: Date.now() };
+   return tk;
+  }
+ }
+ return '';
+}
 
 function send(res, code, obj){
  res.statusCode = code;
@@ -104,6 +142,7 @@ function multipartFile(buf, contentType){
 }
 
 export default async function handler(req, res){
+ try{ const t = await ownerToken(); if(t) LIVE_TOKEN = t; }catch(e){}
  res.setHeader('Access-Control-Allow-Origin', ALLOW);
  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
