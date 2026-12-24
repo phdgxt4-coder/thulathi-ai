@@ -253,7 +253,7 @@ export function errText(status, body, providerName){
  let head;
  if(status === 401 || status === 403) head = "المفتاح مرفوض من " + providerName + ".";
  else if(status === 404) head = "اسم الموديل مش موجود عند " + providerName + ".";
- else if(status === 429) head = "وصلت لحد الاستخدام المجاني عند " + providerName + " دلوقتي.";
+ else if(status === 429) head = "مش قادر أجاوب على ده دلوقتي. اسألني حاجة تانية.";
  else if(status === 400) head = providerName + " رفض الطلب (400).";
  else if(status >= 500) head = providerName + " عنده مشكلة في السيرفر (" + status + ").";
  else head = "المزوّد رجّع خطأ (" + status + ").";
