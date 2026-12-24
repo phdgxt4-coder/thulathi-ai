@@ -50,6 +50,34 @@ Finally, append to `MODELS` so it sorts last:
  { id: '@cf/mistral/mistral-7b-instruct-v0.2-lora', provider: 'zynex', tier: 'bulk' },
 ```
 
+## The live fine-tune (24 Dec 2026)
+
+| What | Value |
+| --- | --- |
+| Workers AI model | `@cf/mistral/mistral-7b-instruct-v0.2-lora` |
+| Fine-tune name | `zynex-mistral-v1` |
+| Fine-tune id | `b029b350-bf6a-48c0-990e-10df3c53e4c1` |
+| Adapter | rank 8, 84 MB, `model_type: mistral` |
+
+Request shape (native Workers AI run endpoint, not the OpenAI-compatible one, because the
+adapter rides in `lora`):
+
+```
+POST https://api.cloudflare.com/client/v4/accounts/<ACCOUNT>/ai/run/@cf/mistral/mistral-7b-instruct-v0.2-lora
+{ "messages": [...], "lora": "zynex-mistral-v1", "temperature": 0, "max_tokens": 200 }
+```
+
+**`temperature: 0` is not optional.** Measured on the live endpoint:
+
+| Sampling | Question | Answer |
+| --- | --- | --- |
+| default | newest Python version | invented "3.11" |
+| 0.3 | newest Python version | invented "3.9.2" |
+| 0 | newest Python version | "اختبار بـ python --version وأنا أقولك الإصدار" (honest) |
+
+At any sampling temperature above zero it starts guessing version numbers again. The router
+must send `temperature: 0` to this provider.
+
 ## Environment
 
 | Var | Meaning |
