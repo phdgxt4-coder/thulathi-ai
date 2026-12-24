@@ -284,7 +284,15 @@ export default async function handler(req, res) {
  const cfSpent = await cfNeuronsToday();
  const route = planFor(body.messages, usedToday, cfSpent);
  const plan = route.plan;
- if (!plan.length) return send(res, 503, { error: 'no provider available' });
+ if (!plan.length) {
+  cors(res); res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Zynex-Fallback', '1');
+  res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أجاوب على ده دلوقتي. اسألني حاجة تانية.' } }] }) + '\n\n');
+  res.write('data: [DONE]\n\n');
+  return res.end();
+ }
 
  const question = (body.messages.filter(m => m.role === 'user').pop() || {}).content || '';
  const withPolicy = (msgs) => [{ role: 'system', content: POLICY }, ...msgs];
@@ -406,7 +414,7 @@ export default async function handler(req, res) {
  res.setHeader('X-Zynex-Diag', JSON.stringify(diag).replace(/[^\x20-\x7E]/g, ' ').slice(0, 900));
  res.setHeader('X-Zynex-Or', (String(orDiag) + ' key=' + (keyOf('openrouter') ? ('len' + keyOf('openrouter').length) : 'MISSING')).replace(/[^\x20-\x7E]/g, ' ').slice(0, 220));
  res.setHeader('X-Zynex-Tried', JSON.stringify(tried).replace(/[^\x20-\x7E]/g, ' ').slice(0, 400));
- res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أرد دلوقتي. جرّب تبعت تاني بعد لحظة، ومفيش حاجة اتضاعت.' } }] }) + '\n\n');
+ res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أجاوب على ده دلوقتي. اسألني حاجة تانية.' } }] }) + '\n\n');
  res.write('data: [DONE]\n\n');
  return res.end();
 }
