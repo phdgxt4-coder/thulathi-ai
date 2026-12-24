@@ -36,15 +36,31 @@ async function caller(idToken){
 }
 
 const sign = (s) => crypto.createHmac('sha256', CLIENT_SECRET || 'x').update(s).digest('hex').slice(0, 32);
-function makeState(uid){ const n = crypto.randomBytes(6).toString('hex'); return uid + '.' + n + '.' + sign(uid + '.' + n); }
+async function makeState(uid, email){
+ const n = crypto.randomBytes(6).toString('hex');
+ const lt = await learnerToken();
+ if(lt){
+  await fetch(FS() + '/githubAuthState/' + n, { method:'PATCH', headers:{ Authorization:'Bearer ' + lt, 'Content-Type':'application/json' },
+   body: JSON.stringify({ fields: { uid: { stringValue: String(uid) }, email: { stringValue: String(email || '').toLowerCase() }, at: { stringValue: new Date().toISOString() } } }) });
+ }
+ return uid + '.' + n + '.' + sign(uid + '.' + n);
+}
 function readState(state){
  const parts = String(state || '').split('.');
  if(parts.length !== 3) return null;
  if(sign(parts[0] + '.' + parts[1]) !== parts[2]) return null;
- return parts[0];
+ return { uid: parts[0], nonce: parts[1] };
+}
+async function stateEmail(nonce){
+ const lt = await learnerToken();
+ if(!lt) return '';
+ const r = await fetch(FS() + '/githubAuthState/' + encodeURIComponent(nonce), { headers:{ Authorization:'Bearer ' + lt } });
+ if(!r.ok) return '';
+ const j = await r.json().catch(() => null);
+ return String((j && j.fields && j.fields.email && j.fields.email.stringValue) || '');
 }
 
-async function putToken(uid, token, login){
+async function putToken(uid, token, login, email){
  const tok = await learnerToken();
  if(!tok) return false;
  const r = await fetch(FS() + '/githubAuth/' + encodeURIComponent(uid), {
@@ -52,9 +68,15 @@ async function putToken(uid, token, login){
   body: JSON.stringify({ fields: {
    token: { stringValue: String(token) },
    login: { stringValue: String(login || '') },
+   email: { stringValue: String(email || '').toLowerCase() },
    at: { stringValue: new Date().toISOString() }
   } })
  });
+ if(r.ok && email){
+  await fetch(FS() + '/githubAuthEmail/' + encodeURIComponent(String(email).toLowerCase()), { method:'PATCH',
+   headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
+   body: JSON.stringify({ fields: { uid: { stringValue: String(uid) } } }) });
+ }
  return r.ok;
 }
 
@@ -78,8 +100,10 @@ export default async function handler(req, res){
  const url = new URL(req.url, 'http://x');
 
  if(req.method === 'GET' && url.searchParams.get('code')){
-  const uid = readState(url.searchParams.get('state'));
-  if(!uid) return send(res, 400, { error: 'bad_state' });
+  const st = readState(url.searchParams.get('state'));
+  if(!st) return send(res, 400, { error: 'bad_state' });
+  const uid = st.uid;
+  const email = await stateEmail(st.nonce);
   const r = await fetch('https://github.com/login/oauth/access_token', {
    method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' },
    body: JSON.stringify({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code: url.searchParams.get('code'), redirect_uri: CALLBACK })
@@ -93,7 +117,7 @@ export default async function handler(req, res){
    const mj = await me.json().catch(() => null);
    login = (mj && mj.login) || '';
   }catch(e){}
-  const ok = await putToken(uid, token, login);
+  const ok = await putToken(uid, token, login, email);
   return redirect(res, APP_HOME + (ok ? '?github=connected' : '?github=save_failed'));
  }
 
@@ -101,7 +125,7 @@ export default async function handler(req, res){
   const idToken = url.searchParams.get('idToken') || '';
   const who = await caller(idToken);
   if(!who) return send(res, 401, { error: 'signin_required' });
-  const state = makeState(who.uid);
+  const state = await makeState(who.uid, who.email);
   const auth = 'https://github.com/login/oauth/authorize?client_id=' + encodeURIComponent(CLIENT_ID)
    + '&redirect_uri=' + encodeURIComponent(CALLBACK)
    + '&scope=' + encodeURIComponent('repo read:user')
