@@ -288,33 +288,6 @@ async function bumpStat(tok, provider){
  }catch(e){}
  if(provider === 'serper') await bumpSerperCredits(tok);
 }
-const BOT_CACHE = { at: 0, n: 0 };
-async function botCountToday(tok){
- if(!tok) return 0;
- if(Date.now() - BOT_CACHE.at < 60000) return BOT_CACHE.n;
- try{
-  const day = new Date().toISOString().slice(0,10);
-  const r = await fetch(FS_BASE() + '/searchStats/' + day, { headers:{ Authorization:'Bearer ' + tok } });
-  if(!r.ok) return BOT_CACHE.n;
-  const j = await r.json().catch(()=>null);
-  const f = (j && j.fields) || {};
-  BOT_CACHE.at = Date.now();
-  BOT_CACHE.n = Number((f.bot_answers && f.bot_answers.integerValue) || 0);
-  return BOT_CACHE.n;
- }catch(e){ return BOT_CACHE.n; }
-}
-async function bumpBot(tok){
- if(!tok) return;
- try{
-  const day = new Date().toISOString().slice(0,10);
-  BOT_CACHE.at = Date.now(); BOT_CACHE.n = (BOT_CACHE.n || 0) + 1;
-  await fetch(FS_BASE() + ':commit', {
-   method:'POST', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
-   body: JSON.stringify({ writes:[ { transform:{ document:`projects/${PROJECT}/databases/(default)/documents/searchStats/${day}`,
-    fieldTransforms:[ { fieldPath: 'bot_answers', increment:{ integerValue:'1' } } ] } } ] })
-  });
- }catch(e){}
-}
 async function bumpSerperCredits(tok){
  try{
   await fetch(FS_BASE() + ':commit', {
@@ -431,9 +404,9 @@ async function searchWebLegacy(q){
  return { provider:'none', results: [], tried: chain };
 }
 
-async function askModel(messages, maxTokens, imgs){
+async function askModel(messages, maxTokens){
  const r = await fetch(ROUTER + '/v1/chat/completions', {
- method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(Object.assign(maxTokens ? { messages, max_tokens: maxTokens } : { messages }, (imgs && imgs.length) ? { images: imgs } : {}))
+ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(maxTokens ? { messages, max_tokens: maxTokens } : { messages })
  });
  if(!r.ok) return '';
  const ct = r.headers.get('content-type') || '';
@@ -502,7 +475,6 @@ export default async function handler(req, res){
  let contextLine = url.searchParams.get('context') || '';
  let historyRaw = url.searchParams.get('history') || '';
  let convId = url.searchParams.get('conv') || url.searchParams.get('conversation') || '';
- let images = [];
  if(req.method === 'POST'){
  let b = '';
  await new Promise(r => { req.on('data', c => b += c); req.on('end', r); });
@@ -515,7 +487,6 @@ export default async function handler(req, res){
   if(p.context) contextLine = String(p.context);
   if(p.history) historyRaw = typeof p.history === 'string' ? p.history : JSON.stringify(p.history);
   if(p.conv) convId = String(p.conv);
-  if(Array.isArray(p.images)) images = p.images.filter(u => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 4);
   if(p.conversation) convId = String(p.conversation);
  }catch(e){}
  }
@@ -566,17 +537,16 @@ export default async function handler(req, res){
   try{
    const arr = typeof historyRaw === 'string' ? JSON.parse(historyRaw) : historyRaw;
    if(Array.isArray(arr)){
-    history = arr.slice(-120).map(m => ({
+    history = arr.slice(-20).map(m => ({
      role: (m && String(m.role).toLowerCase() === 'assistant') ? 'assistant' : 'user',
-     content: String((m && m.content) || '').slice(0, 600)
+     content: String((m && m.content) || '').slice(0, 1200)
     })).filter(m => m.content.trim());
-    { let tot = 0; const keep = []; for(let i = history.length - 1; i >= 0; i--){ tot += history[i].content.length; if(tot > 24000) break; keep.unshift(history[i]); } history = keep; }
    }
   }catch(e){ history = []; }
  }
  const REFERENTIAL = /(بينهم|بين الاتنين|الاتنين|اللي قبله|اللي قبلها|اللي فات|(^|\s)كده(\s|$)|(^|\s)دول(\s|$)|(^|\s)ده(\s|$|[؟?!.,])|(^|\s)دي(\s|$|[؟?!.,])|(^|\s)برضه(\s|$)|(^|\s)نفسه(\s|$)|(^|\s)نفسها(\s|$)|^طب )/;
  const looksLikeTopic = (q) => { const t = String(q).trim(); const w = t.split(/\s+/).length; return w >= 4 && !REFERENTIAL.test(t) && !/^(طب|طيب|و |ماشي|ايوه|أيوه)/.test(t); };
- const contextDependent = !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
+ const contextDependent = !images.length && !history.length && String(question).trim().split(/\s+/).length <= 6 && REFERENTIAL.test(String(question));
  if(contextDependent) return send(res, 200, { source: 'clarify', provider: 'none', sources: [], answer: 'الفرق بين مين بالظبط؟ ابعتلي الحاجتين اللي عايز أقارنهم وأنا أقولك الفرق بينهم.' });
  const hHash = (() => { let h = 5381; const s = history.map(m => m.role + ':' + m.content).join('\n'); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(36); })();
  const ck = norm(question) + '|' + String(voice).toLowerCase() + '|' + String(persona || '') + '|' + (storeFlag ? '1' : '0') + '|h' + (history.length ? hHash : '0') + (convId ? '|c' + String(convId).slice(0, 60) : '');
@@ -597,7 +567,7 @@ export default async function handler(req, res){
  let best = null, bestScore = 0;
  for(const e of entries){ const s = score(question, e); if(s > bestScore){ bestScore = s; best = e; } }
  const shortQ = String(question).trim().split(/\s+/).length <= 4;
- if(best && !contextDependent && bestScore >= (shortQ ? 0.7 : 0.45) && String(best.answer || '').trim() !== NOT_FOUND && !NF(best.answer)){
+ if(best && !images.length && !contextDependent && bestScore >= (shortQ ? 0.7 : 0.45) && String(best.answer || '').trim() !== NOT_FOUND && !NF(best.answer)){
  const payload = { source:'store', score:Number(bestScore.toFixed(2)), topic:best.topic, answer:cleanAnswer(best.answer), sources:best.sources, persona:best.persona, learnedAt:best.learnedAt };
  CACHE.set(ck, { at: Date.now(), payload });
  return send(res, 200, payload);
@@ -607,10 +577,7 @@ export default async function handler(req, res){
  const smallTalk = isSmallTalk(question);
  const selfQ = !smallTalk && SELFQ.test(String(question || ''));
  let web = { provider: 'none', results: [] };
- const botDay = tok ? await step(botCountToday(tok), 700) : 0;
- const softDay = Number(process.env.BOT_SOFT_DAY || 250);
- const slowDay = botDay >= softDay;
- if(!smallTalk && !selfQ && !images.length && !slowDay){
+ if(!smallTalk && !selfQ){
   const tq = Date.now();
   const betterQuery = helperMode ? '' : ((await step(searchQueryFor(question), 1800)) || '');
   mark('query', tq);
@@ -640,9 +607,9 @@ export default async function handler(req, res){
  const userMsg = 'السؤال: ' + question + (ctx ? '\n\nنتائج البحث:\n' + ctx : '\n\n(مفيش نتائج بحث)');
  const messages = [ { role:'system', content: SYS + skillBlock }, ...history, { role:'user', content: userMsg } ];
  const tm = Date.now();
- let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900, images), helperMode ? Math.min(9000, Math.max(5000, LEFT() - 1200)) : Math.max(6000, LEFT() - 1200))) || '');
+ let answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), helperMode ? Math.min(9000, Math.max(5000, LEFT() - 1200)) : Math.max(6000, LEFT() - 1200))) || '');
  mark('model', tm);
- if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900, images), Math.max(4000, LEFT() - 800))) || '');
+ if(!answer && LEFT() > 5000) answer = cleanAnswer((await step(askModel(messages, helper ? 420 : 900), Math.max(4000, LEFT() - 800))) || '');
  if(isProcessOnly(answer)){
   const strict = [ { role:'system', content: SYS + skillBlock + '\n- الرد السابق كان وعد بالبحث. دلوقتي اكتب الإجابة النهائية من النتائج اللي تحت، بأرقامها، من غير أي كلام عن البحث.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(strict, 900), 4000)) || '');
@@ -660,7 +627,6 @@ export default async function handler(req, res){
  if(storeFlag && tok && web.results.length && !contextDependent && !history.length && looksLikeTopic(question) && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
  learned = await step(writeStore(tok, { topic: question.trim(), answer: answer.trim(), persona: persona || 'max', sources: web.results.map(x => ({ title:x.title, url:x.url })) }), 1500);
  }
- if(tok) await step(bumpBot(tok), 700);
  const payload = { ms: MS, source:'web', provider: web.provider, chainTried: web.chain || [], answer, sources: web.results.map(x => ({ title:x.title, url:x.url })), learned: !!learned, storeSize: entries.length + (learned ? 1 : 0) };
  if(!NF(payload.answer) && cacheable) CACHE.set(ck, { at: Date.now(), payload });
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
