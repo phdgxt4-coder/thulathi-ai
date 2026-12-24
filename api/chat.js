@@ -7,6 +7,8 @@ const DEFS = {
   models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'], env: 'GROQ_KEY' },
  cloudflare: { url: '', model: '@cf/meta/llama-4-scout-17b-16e-instruct',
   models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'], env: 'CLOUDFLARE_AI_TOKEN', accountEnv: 'CLOUDFLARE_AI_ACCOUNT' },
+ zynex: { url: '', model: '@cf/mistral/mistral-7b-instruct-v0.2-lora',
+  models: ['@cf/mistral/mistral-7b-instruct-v0.2-lora'], env: 'CLOUDFLARE_AI_TOKEN', accountEnv: 'CLOUDFLARE_AI_ACCOUNT' },
  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-4-31b-it:free',
   models: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'], env: 'OPENROUTER_KEY' },
  cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-r7b-12-2024',
@@ -21,6 +23,7 @@ const MODELS = [
  { id: 'openai/gpt-oss-20b', provider: 'groq', tier: 'bulk' },
  { id: '@cf/meta/llama-4-scout-17b-16e-instruct', provider: 'cloudflare', tier: 'bulk' },
  { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', provider: 'cloudflare', tier: 'bulk' },
+ { id: '@cf/mistral/mistral-7b-instruct-v0.2-lora', provider: 'zynex', tier: 'bulk' },
 ];
 const SKIP_MODELS = () => (process.env.ROUTER_SKIP_MODELS || '').split(',').map(x => x.trim()).filter(Boolean);
 const BEST_PER_DAY = Number(process.env.ROUTER_BEST_PER_DAY || 5);
@@ -70,11 +73,13 @@ const cfToken = () => process.env.CLOUDFLARE_AI_TOKEN || '';
 const cfAccount = () => process.env.CLOUDFLARE_AI_ACCOUNT || '';
 const keyOf = (id) => {
  if (!DEFS[id]) return '';
- if (id === 'cloudflare') return (cfToken() && cfAccount()) ? cfToken() : '';
+ if (id === 'cloudflare' || id === 'zynex') return (cfToken() && cfAccount()) ? cfToken() : '';
  return process.env[DEFS[id].env] || '';
 };
 const urlOf = (id) => id === 'cloudflare'
  ? 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(cfAccount()) + '/ai/v1/chat/completions'
+ : id === 'zynex'
+ ? 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(cfAccount()) + '/ai/run/' + DEFS.zynex.model
  : (DEFS[id] && DEFS[id].url) || '';
 const ready = (id) => !!keyOf(id) && !disabled().includes(id);
 
@@ -90,6 +95,27 @@ function readBody(req) {
 let FORCE429 = [];
 async function attemptModel(providerId, body, model) {
  if (FORCE429.includes(model)) return { ok: false, status: 429, error: 'forced-429 (test hook)', model, provider: providerId };
+ if (providerId === 'zynex') {
+  // الموديل بتاعنا: مسار Cloudflare الأصلي (مش المتوافق مع OpenAI) لأن الـadapter بيمشي في lora.
+  // الحرارة 0 إجباري: فوق كده بيخترع أرقام وإصدارات.
+  const ac2 = new AbortController();
+  const to2 = setTimeout(() => ac2.abort(), 25000);
+  try {
+   const flat2 = (c) => Array.isArray(c) ? c.filter(p => p && p.type === 'text').map(p => String(p.text || '')).join(' ') : String(c || '');
+   const r = await fetch(urlOf('zynex'), {
+    method: 'POST', signal: ac2.signal,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfToken() },
+    body: JSON.stringify({ messages: (body.messages || []).map(x => ({ role: x.role, content: flat2(x.content) })), lora: 'zynex-mistral-v1', temperature: 0, max_tokens: 200 }),
+   });
+   clearTimeout(to2);
+   const j = await r.json().catch(() => null);
+   if (!r.ok) return { ok: false, status: r.status, error: JSON.stringify(j || {}).slice(0, 300), model, provider: providerId };
+   const rz = (j && j.result) || {};
+   const out = rz.response || (rz.choices && rz.choices[0] && rz.choices[0].message && rz.choices[0].message.content) || '';
+   if (!String(out).trim()) return { ok: false, status: 0, error: 'empty', model, provider: providerId };
+   return { ok: true, text: String(out), model, provider: providerId };
+  } catch (e) { clearTimeout(to2); return { ok: false, status: 0, error: String(e && e.message || e), model, provider: providerId }; }
+ }
  const ac = new AbortController();
  const to = setTimeout(() => ac.abort(), ATTEMPT_MS);
  try {
@@ -344,9 +370,12 @@ export default async function handler(req, res) {
  }
  const counterRes = await bumpModel(m.id, m.provider);
 
- const reader = a.stream.getReader();
+ let reader = null;
  const dec = new TextDecoder();
  let buf = '', text = '', streamDone = false;
+ if (a.text) { text = String(a.text); streamDone = true; }
+ else {
+  reader = a.stream.getReader();
 
  // peek the first ~160 chars before committing to this provider
  while (text.length < 160 && !streamDone) {
@@ -364,6 +393,7 @@ export default async function handler(req, res) {
  }
  }
 
+ }
  const refusal = REFUSAL.test(text) || (!text.trim() && streamDone);
  if (refusal) {
  refusedOnce = true;
@@ -371,7 +401,7 @@ export default async function handler(req, res) {
  tried.push({ id, pass, refused: true });
  diag.push({ id, st: 'empty', peek: JSON.stringify(String(text || '').slice(0, 200)) });
  if (m.provider === 'openrouter') orDiag = 'stream-ok-but-empty peek=' + JSON.stringify(String(text || '').slice(0, 120));
- try { await reader.cancel(); } catch (e) {}
+ if (reader) { try { await reader.cancel(); } catch (e) {} }
  continue; // next provider on the same pass
  }
 
