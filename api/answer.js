@@ -335,7 +335,7 @@ function isSmallTalk(q){
  return false;
 }
 
-const NF = (t) => /(مفيش في نتائج البحث|مش لاقي معلومة|مش قادر أرد|لقيت نتائج بس الرد اتأخر)/.test(String(t || '').slice(0, 140));
+const NF = (t) => /(مفيش في نتائج البحث|مش لاقي معلومة|مش لاقي إجابة واضحة|مش قادر أجاوب|مش قادر أرد|لقيت نتائج بس الرد اتأخر)/.test(String(t || '').slice(0, 140));
 const NOT_FOUND = 'مفيش في نتائج البحث معلومة مؤكدة عن ده.';
 
 /* استعلام بحث دقيق من الموديل نفسه: بيحوّل السؤال لكلمات مفتاحية إنجليزية */
@@ -618,10 +618,10 @@ export default async function handler(req, res){
   const extract = [ { role:'system', content: SYS + '\n- النتائج تحت فيها أرقام إصدارات. اكتب الرقم الظاهر نفسه ومعاه المصدر والتاريخ، ومتقولش إنك مش لاقي.' }, { role:'user', content: userMsg } ];
   answer = cleanAnswer((await step(askModel(extract, 900), 5000)) || answer);
  }
- if(!smallTalk && !answer) answer = 'لقيت نتائج بس الرد اتأخر. جرّب تبعت السؤال تاني بعد لحظة.';
+ if(!smallTalk && !answer) answer = 'مش لاقي إجابة واضحة عن ده دلوقتي.';
  if(!smallTalk && (isProcessOnly(answer) || /^مفيش في نتائج البحث/.test(String(answer).trim()))) answer = helper ? 'مش لاقي معلومة مؤكدة عن ده دلوقتي.' : NOT_FOUND;
  if(smallTalk && (!answer || isProcessOnly(answer))) answer = 'أهلاً بيك! تحب أساعدك في إيه؟';
- if(!answer) return send(res, 502, { error: 'no answer' });
+ if(!answer) return send(res, 200, { source:'answer', answer:'مش لاقي إجابة واضحة عن ده دلوقتي.', sources:[] });
 
  let learned = null;
  if(storeFlag && tok && web.results.length && !contextDependent && !history.length && looksLikeTopic(question) && durable(question) && String(answer || '').trim() !== NOT_FOUND && !(best && bestScore >= 0.35)){
@@ -632,7 +632,7 @@ export default async function handler(req, res){
  if(CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
  return send(res, 200, payload);
  }catch(e){
- return send(res, 200, { source:'fallback', answer:'مش قادر أرد دلوقتي. جرّب تبعتها تاني بعد لحظة.', sources:[], error: String(e && e.message || e).slice(0,120) });
+ return send(res, 200, { source:'fallback', answer:'مش قادر أجاوب على ده دلوقتي. اسألني حاجة تانية.', sources:[], error: String(e && e.message || e).slice(0,120) });
  }
 }
 
