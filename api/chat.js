@@ -380,6 +380,10 @@ export default async function handler(req, res) {
  res.statusCode = 200;
  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
  res.setHeader('Cache-Control', 'no-cache, no-transform');
+ const firstId = (plan[0] && plan[0].id) || '';
+ const fellBack = pass > 0 || (!!firstId && m.id !== firstId);
+ if (fellBack) res.setHeader('X-Zynex-Fallback', '1');
+ try{ console.log('[zynex] answer provider=' + m.provider + ' model=' + m.id + ' pass=' + (pass + 1) + ' route=' + route.reason + (fellBack ? ' fallback=1' : '') + ' diag=' + JSON.stringify(diag).slice(0, 240)); }catch(e){}
  res.setHeader('X-Zynex-Provider', m.provider);
  res.setHeader('X-Zynex-Model', m.id);
  res.setHeader('X-Zynex-Tier', m.tier);
@@ -429,6 +433,7 @@ export default async function handler(req, res) {
  res.setHeader('X-Zynex-Diag', JSON.stringify(diag).replace(/[^\x20-\x7E]/g, ' ').slice(0, 900));
  res.setHeader('X-Zynex-Or', (String(orDiag) + ' key=' + (keyOf('openrouter') ? ('len' + keyOf('openrouter').length) : 'MISSING')).replace(/[^\x20-\x7E]/g, ' ').slice(0, 220));
  res.setHeader('X-Zynex-Tried', JSON.stringify(tried).replace(/[^\x20-\x7E]/g, ' ').slice(0, 400));
+ try{ console.log('[zynex] no-provider route=' + route.reason + ' diag=' + JSON.stringify(diag).slice(0, 300) + ' tried=' + JSON.stringify(tried).slice(0, 300)); }catch(e){}
  res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'مش قادر أجاوب على ده دلوقتي. اسألني حاجة تانية.' } }] }) + '\n\n');
  res.write('data: [DONE]\n\n');
  return res.end();
