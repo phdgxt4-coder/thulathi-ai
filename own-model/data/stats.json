@@ -1,0 +1,13 @@
+{
+  "total": 217,
+  "train": 208,
+  "eval": 9,
+  "by_persona": {
+    "max": 67,
+    "leo": 59,
+    "iris": 54,
+    "ages": 37
+  },
+  "assistant_chars": 29070,
+  "approx_tokens": 9690
+}
