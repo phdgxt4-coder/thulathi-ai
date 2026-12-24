@@ -75,7 +75,7 @@ function fail(error, summary){
 function why(r){
   if(!r || r.status === 0) return 'مش قادر أوصل جيت هب دلوقتي.';
   if(r.status === 401) return 'مفتاح جيت هب مرفوض (401) — محتاج مفتاح جديد.';
-  if(r.status === 403) return 'جيت هب رفض العملية (403) — الصلاحيات أو الحد اليومي.';
+  if(r.status === 403) return 'جيت هب رفض العملية (403). اتأكد إن الحساب مربوط والصلاحيات مظبوطة.';
   if(r.status === 404) return 'مش لاقي الحاجة دي على جيت هب (404).';
   if(r.status === 422) return 'جيت هب رفض البيانات (422).';
   const msg = r.body && (r.body.message || (r.body.raw && r.body.raw));
