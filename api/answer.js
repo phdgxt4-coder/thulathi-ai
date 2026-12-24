@@ -537,9 +537,9 @@ export default async function handler(req, res){
   try{
    const arr = typeof historyRaw === 'string' ? JSON.parse(historyRaw) : historyRaw;
    if(Array.isArray(arr)){
-    history = arr.slice(-8).map(m => ({
+    history = arr.slice(-20).map(m => ({
      role: (m && String(m.role).toLowerCase() === 'assistant') ? 'assistant' : 'user',
-     content: String((m && m.content) || '').slice(0, 600)
+     content: String((m && m.content) || '').slice(0, 1200)
     })).filter(m => m.content.trim());
    }
   }catch(e){ history = []; }
