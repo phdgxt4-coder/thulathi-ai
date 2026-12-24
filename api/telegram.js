@@ -159,7 +159,7 @@ export default async function handler(req, res){
  const via = await askAnswerPath(clean);
  let answer = via.answer;
  if(!answer) answer = await askRouter(clean, who);
- const body = answer && answer.trim() ? answer.trim() : 'مش قادر أرد دلوقتي، جرّب تاني بعد شوية.';
+ const body = answer && answer.trim() ? answer.trim() : 'مش قادر أرد دلوقتي.';
  const reply = (body.indexOf('من صنع') === 0) ? body : (PERSONAS[who].name + ':\n' + body);
  await tg('sendMessage', { chat_id: msg.chat.id, text: reply.slice(0, 4000), reply_to_message_id: msg.message_id });
  }
