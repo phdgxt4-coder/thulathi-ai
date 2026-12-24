@@ -873,6 +873,7 @@ function renderSettings(){
     '<div class="row srow"><span class="grow"><span class="t">مفتاح GitHub</span><span class="s">' +
       (hasTok ? "متسجل على حسابك — اكتب مفتاح جديد لو حبيت تبدله" : "محتاج مفتاح عشان بناء الـ APK يشتغل") +
     "</span></span></div>" +
+    '<button class="btn btn-primary" id="ghConnect" type="button">ربط جيت هب</button>' +
     '<div class="tfield"><input class="input" id="ghTok" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="ghp_…" aria-label="مفتاح GitHub">' +
     '<button class="btn btn-primary" id="ghTokSave" type="button">حفظ</button></div>';
 
@@ -924,6 +925,15 @@ $("setAccount").addEventListener("click", async ev => {
 });
 
 $("setBuild").addEventListener("click", async ev => {
+  const c = ev.target.closest("#ghConnect");
+  if(c){
+    if(!uid || !auth.currentUser){ toast("سجل دخول الأول."); return; }
+    try{
+      const t = await auth.currentUser.getIdToken();
+      window.open(location.origin + "/api/github-oauth?idToken=" + encodeURIComponent(t), "_blank");
+    }catch(e){ toast("مش قادر أفتح صفحة الربط. جرب تاني."); }
+    return;
+  }
   const b = ev.target.closest("#ghTokSave");
   if(!b || !uid) return;
   const inp = $("ghTok");
@@ -941,6 +951,8 @@ $("setBuild").addEventListener("click", async ev => {
   }catch(e){ toast("مش قادر أحفظ. جرب تاني."); }
   finally{ b.disabled = false; }
 });
+
+if(/[?&]github=connected/.test(location.search)){ toast("اتربط حساب جيت هب."); }
 
 /* ===================== شيتات ===================== */
 function openPersonaSheet(id){
