@@ -91,13 +91,23 @@ function repoOf(args){
   };
 }
 
+let CALLER = { login: '', full: false };
+function canWrite(owner, repo){
+  const o = String(owner || '').toLowerCase();
+  const r = String(repo || '').toLowerCase();
+  if(CALLER.full) return o === OWNER.toLowerCase() && writeRepos().indexOf(r) !== -1;
+  return !!CALLER.login && o === String(CALLER.login).toLowerCase();
+}
+const writeMsg = () => CALLER.full
+  ? ('الكتابة مسموحة على ريبوهات محددة بس: ' + writeRepos().join(', ') + '.')
+  : 'الكتابة مسموحة على ريبوهات حسابك انت بس.';
+
 function guardRepo(owner, repo, write){
   if(!repo) return 'repo_required';
   if(!/^[A-Za-z0-9._-]{1,100}$/.test(repo)) return 'bad_repo_name';
   if(!/^[A-Za-z0-9._-]{1,60}$/.test(owner)) return 'bad_owner_name';
   if(write){
-    if(owner.toLowerCase() !== OWNER.toLowerCase()) return 'repo_not_writable';
-    if(writeRepos().indexOf(repo.toLowerCase()) === -1) return 'repo_not_writable';
+    if(!canWrite(owner, repo)) return 'repo_not_writable';
   }
   return null;
 }
@@ -165,7 +175,7 @@ async function readFile(args){
 async function createBranch(args){
   const { owner, repo } = repoOf(args);
   const bad = guardRepo(owner, repo, true);
-  if(bad) return fail(bad, bad === 'repo_not_writable' ? 'الكتابة مسموحة على ريبوهات محددة بس: ' + writeRepos().join(', ') + '.' : 'محتاج اسم الريبو.');
+  if(bad) return fail(bad, bad === 'repo_not_writable' ? writeMsg() : 'محتاج اسم الريبو.');
   const branch = normBranch(args && args.branch);
   if(!branch) return fail('branch_required', 'محتاج اسم الفرع.');
   const bare = branch.slice(BRANCH_PREFIX.length);
@@ -196,7 +206,7 @@ async function createBranch(args){
 async function commitFile(args){
   const { owner, repo } = repoOf(args);
   const bad = guardRepo(owner, repo, true);
-  if(bad) return fail(bad, bad === 'repo_not_writable' ? 'الكتابة مسموحة على ريبوهات محددة بس: ' + writeRepos().join(', ') + '.' : 'محتاج اسم الريبو.');
+  if(bad) return fail(bad, bad === 'repo_not_writable' ? writeMsg() : 'محتاج اسم الريبو.');
   const branch = normBranch(args && args.branch);
   if(!branch) return fail('branch_required', 'محتاج الفرع اللي هرفع عليه. اعمل فرع الأول بـ create_branch.');
   if(PROTECTED_BRANCHES.indexOf(branch.slice(BRANCH_PREFIX.length)) !== -1) return fail('protected_branch', 'مينفعش أكتب على فرع محمي.');
@@ -227,7 +237,7 @@ async function commitFile(args){
 async function openPr(args){
   const { owner, repo } = repoOf(args);
   const bad = guardRepo(owner, repo, true);
-  if(bad) return fail(bad, bad === 'repo_not_writable' ? 'فتح PR مسموح على ريبوهات محددة بس: ' + writeRepos().join(', ') + '.' : 'محتاج اسم الريبو.');
+  if(bad) return fail(bad, bad === 'repo_not_writable' ? writeMsg() : 'محتاج اسم الريبو.');
   const head = normBranch(args && (args.head || args.branch));
   if(!head) return fail('branch_required', 'محتاج اسم الفرع اللي فيه التعديل.');
   const base = String((args && args.base) || 'main').trim();
@@ -256,7 +266,13 @@ async function openPr(args){
 async function listActions(args){
   const { owner } = repoOf(args);
   const out = [];
-  for(const repo of writeRepos()){
+  let repos = writeRepos();
+  if(!CALLER.full){
+    const mine = await gh('/user/repos?per_page=30&affiliation=owner&sort=updated');
+    repos = (mine.status === 200 && Array.isArray(mine.body) ? mine.body : [])
+      .map(r => r && r.name).filter(n => n).slice(0, 30);
+  }
+  for(const repo of repos){
     const br = await gh('/repos/' + owner + '/' + repo + '/branches?per_page=100');
     const branches = (br.status === 200 && Array.isArray(br.body) ? br.body : [])
       .map(x => x && x.name).filter(n => n && n.indexOf(BRANCH_PREFIX) === 0);
@@ -300,9 +316,11 @@ async function storedToken(uid){
     const r = await fetch(base + encodeURIComponent(uid), { headers: { Authorization: 'Bearer ' + lt } });
     if(!r.ok) return '';
     const j = await r.json().catch(() => null);
-    return String((j && j.fields && j.fields.token && j.fields.token.stringValue) || '');
+    const tk = String((j && j.fields && j.fields.token && j.fields.token.stringValue) || '');
+    const lg = String((j && j.fields && j.fields.login && j.fields.login.stringValue) || '');
+    return tk ? { token: tk, login: lg } : null;
   }catch(e){
-    return '';
+    return null;
   }
 }
 
@@ -352,8 +370,10 @@ export default async function handler(req, res){
   if(!isAdmin){
     const me = body.idToken ? await callerEmail(String(body.idToken)) : null;
     if(!me || !me.uid) return send(res, 401, { ok: false, error: 'signin_required', summary: 'لازم تسجل دخول الأول، وبعد كده تربط حساب جيت هب بتاعك من زرار «ربط جيت هب».' });
-    LIVE_TOKEN = await storedToken(me.uid);
+    const link = await storedToken(me.uid);
+    LIVE_TOKEN = (link && link.token) || '';
     const full = allowedEmails().indexOf(me.email) !== -1;
+    CALLER = { login: (link && link.login) || '', full: full };
     if(!full && !LIVE_TOKEN) return send(res, 403, { ok: false, error: 'github_not_linked', summary: 'حسابك مش مربوط بجيت هب لسه. اضغط «ربط جيت هب» ووافق، وبعدها ارجع لي.' });
   }
   if(!token()) return send(res, 503, { ok: false, error: 'github_not_configured', summary: 'أداة جيت هب مش متظبطة على السيرفر لسه (مفتاحها مش موجود).' });
