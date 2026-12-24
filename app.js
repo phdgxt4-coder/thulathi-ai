@@ -1143,7 +1143,7 @@ async function ghCall(call, who){
   }
 }
 
-async function answer(personaId, text, history, userMsgId, routed){
+async function answer(personaId, text, history, userMsgId, routed, images){
   const p = personaById(personaId);
   const draft = { persona: personaId, name: p.name, text: "", __draft: true, routed: routed, ts: Date.now() };
   drafts.push(draft);
@@ -1157,12 +1157,12 @@ async function answer(personaId, text, history, userMsgId, routed){
     : "\n\nرد انت بس. ماتبدأش ردك باسمك ولا باسم أي شخصية تانية، وماتكتبش رد بدل حد غيرك.";
   const apkHelp = (personaId === "leo" && APK.apkJob()) ? APK.apkToolHelp() : "";
   const sys = L.personaSystemPrompt(p, enabledPersonas()) + mem + voiceRule + ((canSearch || canCode) ? L.toolHelp({ github: canCode && ghReady }) : "") + apkHelp;
-  const apiMsgs = L.buildMessages(sys, history, { group: true, selfId: personaId, window: 24 });
+  const apiMsgs = L.buildMessages(sys, history, { group: true, selfId: personaId, window: 120 });
   const onDelta = t => { draft.text = stripSpeaker(t, p.name); paintDraft(draft); };
 
   let out;
   try{
-    out = await L.ask(ROUTER, "zynex", apiMsgs, onDelta, { base: ROUTER.base, model: "", temperature: 0.5 });
+    out = await L.ask(ROUTER, "zynex", apiMsgs, onDelta, { base: ROUTER.base, model: "", temperature: 0.5, images: (images && images.length) ? images : undefined });
   }catch(e){
     draft.text = ""; draft.__error = true; paintDraft(draft);
     toast(FAIL_LINE);
@@ -1280,8 +1280,94 @@ async function sayFromLeo(text){
   catch(e){}
 }
 
+
+function readAsDataURL(file){ return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || "")); r.onerror = () => rej(new Error("read")); r.readAsDataURL(file); }); }
+function loadMedia(url, video){
+  return new Promise((res, rej) => {
+    if(!video){ const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("img")); im.src = url; return; }
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    v.onloadedmetadata = () => res(v); v.onerror = () => rej(new Error("vid"));
+  });
+}
+function grabFrame(el, maxW, q){
+  const w = el.naturalWidth || el.videoWidth || 640, h = el.naturalHeight || el.videoHeight || 360;
+  const scale = Math.min(1, (maxW || 768) / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+  c.getContext("2d").drawImage(el, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q || 0.7);
+}
+async function videoFrames(v, n){
+  const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+  const out = [];
+  const seek = t => new Promise(r => { const h = () => { v.removeEventListener("seeked", h); r(); }; v.addEventListener("seeked", h); try{ v.currentTime = t; }catch(e){ r(); } setTimeout(r, 1500); });
+  for(let i = 0; i < n; i++){
+    if(dur) await seek(Math.min(Math.max(0, dur - 0.05), (dur * (i + 0.5)) / n));
+    try{ out.push(grabFrame(v, 768, 0.7)); }catch(e){}
+  }
+  return out;
+}
+async function sendMedia(file, kind){
+  const ts = Date.now();
+  const meta = { name: file.name, size: file.size, type: file.type || "", kind: kind, state: "reading" };
+  msgs = msgs.concat([{ role: "user", text: "", file: meta, ts: ts }]);
+  stick = true; renderRoomState(); renderThread(); scrollDown(true);
+  let ref = null;
+  try{ ref = await addDoc(threadCol(), { role: "user", persona: null, name: "أنا", text: "", uid: uid, ts: ts, file: meta }); }
+  catch(e){ toast("مش قادر أرفع الملف للغرفة."); return; }
+  let images = [], text = "";
+  try{
+    const url = await readAsDataURL(file);
+    if(kind === "image"){
+      const im = await loadMedia(url, false);
+      images = [grabFrame(im, 768, 0.7)];
+      meta.thumb = grabFrame(im, 220, 0.55);
+    }else if(kind === "video"){
+      const v = await loadMedia(url, true);
+      images = await videoFrames(v, 4);
+      meta.thumb = images[0] || "";
+    }else{
+      const b = atob(String(url).split(",")[1] || "");
+      text = new TextDecoder("utf-8").decode(Uint8Array.from(b, c => c.charCodeAt(0))).slice(0, 1500);
+    }
+  }catch(e){}
+  if(kind !== "text" && !images.length){
+    meta.state = "failed"; try{ await setDoc(doc(threadCol(), ref.id), { file: meta }, { merge: true }); }catch(e){}
+    toast("مش قادر أقرا الملف ده."); return;
+  }
+  const label = kind === "image" ? ("صورة: " + file.name) : kind === "video" ? ("فيديو: " + file.name) : ("ملف: " + file.name);
+  const promptText = kind === "text" ? (label + "\n" + text)
+    : kind === "image" ? (label + "\nإيه اللي في الصورة دي؟")
+    : (label + "\nدي لقطات من الفيديو، قولي إيه اللي بيحصل فيه.");
+  meta.state = "ready";
+  msgs = msgs.map(m => (m.ts === ts ? Object.assign({}, m, { text: label, file: meta }) : m));
+  try{ await setDoc(doc(threadCol(), ref.id), { text: promptText, file: meta }, { merge: true }); }catch(e){}
+  renderThread();
+  const ids = enabledPersonas().map(p => p.id);
+  let team = (L.pickTeam ? L.pickTeam(promptText, "auto", ids) : [ids[0]]) || [ids[0]];
+  team = team.filter(id => ids.indexOf(id) >= 0).slice(0, 2);
+  if(!team.length) team = [ids[0]];
+  let history = msgs.map(m => ({ role: m.role, persona: m.persona, name: m.name, text: m.text }));
+  busy = true;
+  const sb = $("sendBtn"); if(sb) sb.disabled = true;
+  try{
+    for(const id of team){
+      const ans = await answer(id, promptText, history, ref.id, true, images);
+      if(!ans) break;
+      history = history.concat([ans]);
+    }
+  }finally{ busy = false; renderRoomState(); renderThread(); }
+}
+
 async function sendFile(file){
   if(!uid || busy) return;
+  const isImage = /^image\//i.test(file.type || "") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
+  const isVideo = /^video\//i.test(file.type || "") || /\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(file.name);
+  const isText = /^text\//i.test(file.type || "") || /\.(txt|md|js|mjs|json|csv|py|html|css|ts|tsx|jsx|yml|yaml|sql|log)$/i.test(file.name);
+  if(isImage) return sendMedia(file, "image");
+  if(isVideo) return sendMedia(file, "video");
+  if(isText) return sendMedia(file, "text");
   const isApk = /\.apk$/i.test(file.name) || file.type === "application/vnd.android.package-archive";
   const ts = Date.now();
   const meta = { name: file.name, size: file.size, type: file.type || "", apk: isApk, state: isApk ? "uploading" : "unsupported" };
