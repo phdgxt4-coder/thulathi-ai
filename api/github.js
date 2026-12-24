@@ -19,7 +19,9 @@ const FORBIDDEN_PATH = [
   /(^|\/)(secrets?|credentials?)(\/|\.|$)/i,
 ];
 
-const token = () => String(process.env.ZYNEX_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+let LIVE_TOKEN = '';
+const envToken = () => String(process.env.ZYNEX_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+const token = () => LIVE_TOKEN || envToken();
 const writeRepos = () => String(process.env.ZYNEX_GITHUB_WRITE_REPOS || 'thulathi-ai,zynex-apk')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 const allowedEmails = () => String(process.env.ZYNEX_TOOL_EMAILS || 'phdgxt4@gmail.com')
@@ -282,6 +284,28 @@ const ACTIONS = {
   list_actions: listActions
 };
 
+async function storedToken(uid){
+  const KEY = process.env.FIREBASE_API_KEY || '';
+  const em = process.env.ZYNEX_LEARNER_EMAIL || '';
+  const pw = process.env.ZYNEX_LEARNER_PASSWORD || '';
+  if(!KEY || !em || !pw || !uid) return '';
+  try{
+    const lr = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(KEY), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em, password: pw, returnSecureToken: true })
+    });
+    const lj = await lr.json().catch(() => null);
+    const lt = (lr.ok && lj && lj.idToken) || '';
+    if(!lt) return '';
+    const base = 'https://firestore.googleapis.com/v1/projects/' + (process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f') + '/databases/(default)/documents/githubAuth/';
+    const r = await fetch(base + encodeURIComponent(uid), { headers: { Authorization: 'Bearer ' + lt } });
+    if(!r.ok) return '';
+    const j = await r.json().catch(() => null);
+    return String((j && j.fields && j.fields.token && j.fields.token.stringValue) || '');
+  }catch(e){
+    return '';
+  }
+}
+
 async function callerEmail(idToken){
   const key = process.env.FIREBASE_API_KEY || '';
   if(!key || !idToken) return null;
@@ -323,17 +347,16 @@ export default async function handler(req, res){
   let body = {};
   try{ body = JSON.parse((await readBody(req)) || '{}'); }catch(e){ return send(res, 400, { ok: false, error: 'bad_json', summary: 'الطلب مش JSON سليم.' }); }
 
-  if(!token()) return send(res, 503, { ok: false, error: 'github_not_configured', summary: 'أداة جيت هب مش متظبطة على السيرفر لسه (مفتاحها مش موجود).' });
-
   const admin = String(req.headers['x-zynex-admin'] || '');
   const isAdmin = !!process.env.CRON_SECRET && admin === process.env.CRON_SECRET;
   if(!isAdmin){
     const me = body.idToken ? await callerEmail(String(body.idToken)) : null;
-    if(!me || allowedEmails().indexOf(me.email) === -1){
-      const who = me && me.email ? ('الحساب الحالي: ' + me.email) : 'مفيش حساب متأكد منه';
-      return send(res, 403, { ok: false, error: 'not_allowed', summary: 'أدوات جيت هب متاحة لحساب صاحب البرنامج بس (' + who + ').' });
-    }
+    if(!me || !me.uid) return send(res, 401, { ok: false, error: 'signin_required', summary: 'لازم تسجل دخول الأول، وبعد كده تربط حساب جيت هب بتاعك من زرار «ربط جيت هب».' });
+    LIVE_TOKEN = await storedToken(me.uid);
+    const full = allowedEmails().indexOf(me.email) !== -1;
+    if(!full && !LIVE_TOKEN) return send(res, 403, { ok: false, error: 'github_not_linked', summary: 'حسابك مش مربوط بجيت هب لسه. اضغط «ربط جيت هب» ووافق، وبعدها ارجع لي.' });
   }
+  if(!token()) return send(res, 503, { ok: false, error: 'github_not_configured', summary: 'أداة جيت هب مش متظبطة على السيرفر لسه (مفتاحها مش موجود).' });
 
   const action = String(body.action || '').trim().toLowerCase();
   const args = (body.args && typeof body.args === 'object') ? body.args : {};
