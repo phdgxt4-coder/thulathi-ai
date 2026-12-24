@@ -279,6 +279,7 @@ export async function ask(provider, key, msgs, onDelta, opts){
  stream: true
  };
  if(opts.maxTokens) payload.max_tokens = opts.maxTokens;
+ if(opts.images && opts.images.length) payload.images = opts.images;
 
  const ctrl = new AbortController();
  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 180000);
