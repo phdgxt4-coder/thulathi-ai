@@ -32,7 +32,8 @@ const cfCost = (model) => Number(CF_COST[model] || CF_NEURONS_PER_CALL);
 const dayKey = () => new Date().toISOString().slice(0, 10);
 
 function classify(msgs){
- const text = (msgs || []).map(m => String(m.content || '')).join('\n');
+ const flat = (c) => Array.isArray(c) ? c.filter(x => x && x.type === 'text').map(x => String(x.text || '')).join(' ') : String(c || '');
+ const text = (msgs || []).map(m => flat(m.content)).join('\n');
  const user = (msgs || []).filter(m => m.role === 'user').pop() || {};
  const q = String(user.content || '');
  const wantsCode = /(كود|دالة|برمج|سكربت|debug|bug|خطأ|ايرور|error|fix|اصلح|صلّح|اكتبلي|api|sql|python|javascript|react|node|regex|class|function)/i.test(q);
@@ -42,13 +43,14 @@ function classify(msgs){
  return { tier: heavy ? 'best' : (light ? 'bulk' : 'mid'), reason, wantsCode, heavy, light };
 }
 
-function planFor(msgs, usedToday, cfSpent){
+const VISION_PROVIDERS = new Set(['gemini']);
+function planFor(msgs, usedToday, cfSpent, hasImage){
  const c = classify(msgs);
  let tier = c.tier, reason = c.reason;
  if (usedToday < BEST_PER_DAY && tier !== 'best' && (c.heavy || c.wantsCode)) { tier = 'best'; reason = c.reason + '+firstOfDay'; }
  const rank = { best: 0, mid: 1, bulk: 2 };
  const cfOk = Number(cfSpent || 0) < CF_DAILY_NEURONS;
- const usable = MODELS.filter(m => DEFS[m.provider] && keyOf(m.provider) && !SKIP_MODELS().includes(m.id) && !disabled().includes(m.provider) && !(m.provider === 'cloudflare' && !cfOk));
+ const usable = MODELS.filter(m => DEFS[m.provider] && keyOf(m.provider) && !SKIP_MODELS().includes(m.id) && !disabled().includes(m.provider) && !(m.provider === 'cloudflare' && !cfOk) && (!hasImage || VISION_PROVIDERS.has(m.provider)));
  const primary = usable.filter(m => m.tier === tier);
  const rest = usable.filter(m => m.tier !== tier).sort((a, b) => rank[a.tier] - rank[b.tier]);
  return { plan: [...primary, ...rest], tier, reason, classified: c };
@@ -79,7 +81,7 @@ const ready = (id) => !!keyOf(id) && !disabled().includes(id);
 function readBody(req) {
  return new Promise((resolve, reject) => {
  let n = 0; const parts = [];
- req.on('data', c => { n += c.length; if (n > 2e6) { reject(new Error('too large')); req.destroy(); } else parts.push(c); });
+ req.on('data', c => { n += c.length; if (n > 4.4e6) { reject(new Error('too large')); req.destroy(); } else parts.push(c); });
  req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
  req.on('error', reject);
  });
@@ -280,9 +282,20 @@ export default async function handler(req, res) {
  if (typeof p.max_tokens === 'number') body.max_tokens = p.max_tokens;
  if (!body.messages.length) return send(res, 400, { error: 'no messages' });
 
+ /* صور: العميل يبعت data URLs في images، وبتتحول لأجزاء image_url جوه آخر رسالة للمستخدم */
+ const imgs = Array.isArray(p.images) ? p.images.filter(u => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 4) : [];
+ if (imgs.length) {
+  const lastUser = [...body.messages].reverse().find(m => m.role === 'user');
+  if (lastUser) {
+   const textPart = typeof lastUser.content === 'string' ? lastUser.content : '';
+   lastUser.content = [{ type: 'text', text: textPart }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  }
+ }
+ const hasImage = body.messages.some(m => Array.isArray(m.content) && m.content.some(x => x && x.type === 'image_url'));
+
  const usedToday = await bestUsedToday();
  const cfSpent = await cfNeuronsToday();
- const route = planFor(body.messages, usedToday, cfSpent);
+ const route = planFor(body.messages, usedToday, cfSpent, hasImage);
  const plan = route.plan;
  if (!plan.length) {
   cors(res); res.statusCode = 200;
