@@ -18,11 +18,11 @@ Last updated: 2026-12-25. Everything here is live on https://thulathi-ai.vercel.
 
 1. Gemini (3.5 flash lite / flash)
 2. Groq (`openai/gpt-oss-120b`, `gpt-oss-20b`)
-3. Cloudflare Workers AI (llama-4-scout, then llama-3.3-70b)
+3. Cloudflare Workers AI (llama-4-scout, then llama-3.3-70b). Also the **vision fallback**: an image goes to Gemini first, then to Cloudflare's llama-4-scout, which reads it correctly (proved: with Gemini forced down, the image was described in 2.8 s with `X-Zynex-Fallback: 1`).
 4. OpenRouter (configured but disabled — the free tier rate-limits behind a paid provider)
 5. **ZYNEX's own model** — `@cf/mistral/mistral-7b-instruct-v0.2-lora` with `lora: zynex-mistral-v1`
 
-The own model is filtered out of the normal tiers and appended at the very end of every plan, so it only answers when everything above it failed. It runs on Cloudflare's native `/ai/run` endpoint, not the OpenAI-compatible one, with `temperature: 0` hard-coded — above zero it invents numbers and version strings.
+Duplicate model ids are dropped from a plan. The own model is filtered out of the normal tiers and appended at the very end of every plan, so it only answers when everything above it failed. It runs on Cloudflare's native `/ai/run` endpoint, not the OpenAI-compatible one, with `temperature: 0` hard-coded — above zero it invents numbers and version strings.
 
 Cloudflare has a 9000-neuron daily budget. The provider drops out of the plan by itself when it is spent.
 
