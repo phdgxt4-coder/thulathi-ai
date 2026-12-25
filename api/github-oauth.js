@@ -9,6 +9,40 @@ const APP_HOME = process.env.ALLOW_ORIGIN || 'https://phdgxt4-coder.github.io';
 const PROJECT = process.env.FIREBASE_PROJECT || 'project-6d0c3bca-3838-493f-96f';
 const FS = () => 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 
+
+/* ===== التوكن مش بيتخزن خام =====
+   AES-256-GCM بمفتاح خاص على السيرفر (ZYNEX_TOKEN_KEY، 32 بايت عشوائية، في Vercel بس).
+   اللي بيتكتب في Firestore: نص مشفر + IV + tag، ومفيش أي مسار بيخزن توكن خام. */
+function _tk(){
+ const k = String(process.env.ZYNEX_TOKEN_KEY || '');
+ if(!k) return null;
+ try{
+  const b = Buffer.from(k.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  return b.length === 32 ? b : crypto.createHash('sha256').update(k).digest();
+ }catch(e){ return null; }
+}
+function sealToken(t){
+ const k = _tk();
+ if(!k) return '';
+ const iv = crypto.randomBytes(12);
+ const c = crypto.createCipheriv('aes-256-gcm', k, iv);
+ const out = Buffer.concat([c.update(String(t), 'utf8'), c.final()]);
+ return 'enc1.' + iv.toString('base64url') + '.' + c.getAuthTag().toString('base64url') + '.' + out.toString('base64url');
+}
+function openToken(s){
+ const v = String(s || '');
+ if(!v || v.indexOf('enc1.') !== 0) return ''; // أي قيمة مش مشفرة = مرفوضة (فشل مغلق)
+ const k = _tk();
+ if(!k) return '';
+ const p = v.split('.');
+ if(p.length !== 4) return '';
+ try{
+  const d = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(p[1], 'base64url'));
+  d.setAuthTag(Buffer.from(p[2], 'base64url'));
+  return Buffer.concat([d.update(Buffer.from(p[3], 'base64url')), d.final()]).toString('utf8');
+ }catch(e){ return ''; }
+}
+
 function send(res, code, obj){ res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(obj)); }
 function redirect(res, url){ res.statusCode = 302; res.setHeader('Location', url); res.end(); }
 
@@ -61,12 +95,14 @@ async function stateEmail(nonce){
 }
 
 async function putToken(uid, token, login, email){
+ const sealed = sealToken(token);
+ if(!sealed) return false; // مفيش مفتاح على السيرفر: منرفضش نخزن خام
  const tok = await learnerToken();
  if(!tok) return false;
  const r = await fetch(FS() + '/githubAuth/' + encodeURIComponent(uid), {
   method:'PATCH', headers:{ Authorization:'Bearer ' + tok, 'Content-Type':'application/json' },
   body: JSON.stringify({ fields: {
-   token: { stringValue: String(token) },
+   token: { stringValue: sealToken(token) },
    login: { stringValue: String(login || '') },
    email: { stringValue: String(email || '').toLowerCase() },
    at: { stringValue: new Date().toISOString() }
@@ -87,7 +123,9 @@ async function getToken(uid){
  if(!r.ok) return null;
  const j = await r.json().catch(() => null);
  const f = (j && j.fields) || {};
- return f.token ? { token: String(f.token.stringValue || ''), login: String((f.login && f.login.stringValue) || '') } : null;
+ const rawStr = f.token ? String(f.token.stringValue || '') : '';
+ const raw = openToken(rawStr);
+ return raw ? { token: raw, login: String((f.login && f.login.stringValue) || ''), sealed: rawStr.indexOf('enc1.') === 0 } : null;
 }
 
 export default async function handler(req, res){
@@ -143,7 +181,7 @@ export default async function handler(req, res){
   return send(res, 200, { ok: true, connected: false });
  }
  const found = await getToken(who.uid);
- return send(res, 200, { ok: true, connected: !!found, login: found ? found.login : '' });
+ return send(res, 200, { ok: true, connected: !!found, login: found ? found.login : '', sealed: !!(found && found.sealed) });
 }
 
 export const config = { maxDuration: 20 };
