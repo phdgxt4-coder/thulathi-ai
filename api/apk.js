@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 // APK tool for the bot: link or small upload in, job id out, poll, then download both files.
 const OWNER = 'phdgxt4-coder';
 const REPO = 'zynex-apk';
@@ -39,13 +40,47 @@ async function ownerToken(){
  for(const d of docs){
   const f = d.fields || {};
   const em = String((f.email && f.email.stringValue) || '').toLowerCase();
-  const tk = String((f.token && f.token.stringValue) || '');
+  const tk = openToken(String((f.token && f.token.stringValue) || ''));
   if(tk && (allow.indexOf(em) !== -1 || (em === '' && docs.length === 1))){
    OWNER_TOKEN = { tok: tk, at: Date.now() };
    return tk;
   }
  }
  return '';
+}
+
+
+/* ===== التوكن مش بيتخزن خام =====
+   AES-256-GCM بمفتاح خاص على السيرفر (ZYNEX_TOKEN_KEY، 32 بايت عشوائية، في Vercel بس).
+   اللي بيتكتب في Firestore: نص مشفر + IV + tag، ومفيش أي مسار بيخزن توكن خام. */
+function _tk(){
+ const k = String(process.env.ZYNEX_TOKEN_KEY || '');
+ if(!k) return null;
+ try{
+  const b = Buffer.from(k.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  return b.length === 32 ? b : crypto.createHash('sha256').update(k).digest();
+ }catch(e){ return null; }
+}
+function sealToken(t){
+ const k = _tk();
+ if(!k) return '';
+ const iv = crypto.randomBytes(12);
+ const c = crypto.createCipheriv('aes-256-gcm', k, iv);
+ const out = Buffer.concat([c.update(String(t), 'utf8'), c.final()]);
+ return 'enc1.' + iv.toString('base64url') + '.' + c.getAuthTag().toString('base64url') + '.' + out.toString('base64url');
+}
+function openToken(s){
+ const v = String(s || '');
+ if(!v || v.indexOf('enc1.') !== 0) return ''; // أي قيمة مش مشفرة = مرفوضة (فشل مغلق)
+ const k = _tk();
+ if(!k) return '';
+ const p = v.split('.');
+ if(p.length !== 4) return '';
+ try{
+  const d = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(p[1], 'base64url'));
+  d.setAuthTag(Buffer.from(p[2], 'base64url'));
+  return Buffer.concat([d.update(Buffer.from(p[3], 'base64url')), d.final()]).toString('utf8');
+ }catch(e){ return ''; }
 }
 
 function send(res, code, obj){
