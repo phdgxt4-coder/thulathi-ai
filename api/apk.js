@@ -187,7 +187,7 @@ export default async function handler(req, res){
  if(req.method === 'GET'){
   const job = url.searchParams.get('job') || '';
   const file = url.searchParams.get('file') || '';
-  if(!job) return send(res, 400, say(400, 'محتاج رقم الشغلانة.'));
+  if(!job) return send(res, 200, { ok: true, ready: !!token(), reason: token() ? 'ready' : 'github_not_connected', note: token() ? 'أداة البناء جاهزة.' : 'أداة البناء محتاجة ربط حساب جيت هب الأول.' });
   if(!/^j[a-z0-9]{4,20}$/i.test(job)) return send(res, 400, say(400, 'رقم الشغلانة مش مظبوط.'));
   if(file){
    if(file !== 'in' && file !== 'out') return send(res, 400, say(400, 'الملف المطلوب لازم يكون in أو out.'));
