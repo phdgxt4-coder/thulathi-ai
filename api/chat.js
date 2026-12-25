@@ -46,7 +46,7 @@ function classify(msgs){
  return { tier: heavy ? 'best' : (light ? 'bulk' : 'mid'), reason, wantsCode, heavy, light };
 }
 
-const VISION_PROVIDERS = new Set(['gemini']);
+const VISION_PROVIDERS = new Set(['gemini', 'cloudflare']);
 function planFor(msgs, usedToday, cfSpent, hasImage){
  const c = classify(msgs);
  let tier = c.tier, reason = c.reason;
@@ -57,7 +57,9 @@ function planFor(msgs, usedToday, cfSpent, hasImage){
  const own = usable.filter(m => m.provider === 'zynex');
  const primary = usable.filter(m => m.tier === tier && m.provider !== 'zynex');
  const rest = usable.filter(m => m.tier !== tier && m.provider !== 'zynex').sort((a, b) => rank[a.tier] - rank[b.tier]);
- return { plan: [...primary, ...rest, ...own], tier, reason, classified: c };
+ const seen = new Set();
+ const plan = [...primary, ...rest, ...own].filter(m => { if(seen.has(m.id)) return false; seen.add(m.id); return true; });
+ return { plan, tier, reason, classified: c };
 }
 
 function cors(res) {
